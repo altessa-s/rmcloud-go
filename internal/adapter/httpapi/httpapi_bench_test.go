@@ -89,7 +89,7 @@ func BenchmarkWire(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				w.sent(http.MethodPut, u, header, body, false)
-				w.received(http.StatusOK, http.MethodPut, u, header, body, false, int64(len(body)))
+				w.received(http.StatusOK, http.MethodPut, u, nil, header, body, false, int64(len(body)))
 			}
 		})
 	}

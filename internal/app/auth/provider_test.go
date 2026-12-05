@@ -1217,3 +1217,29 @@ func TestRegistrationSavesThePairDespiteACancel(t *testing.T) {
 		t.Fatalf("device token = %q ok=%v", stored, ok)
 	}
 }
+
+type snapshotStore struct {
+	port.SecretStore
+	afterRead func()
+}
+
+func (s snapshotStore) Secret(ctx context.Context, which domain.SecretName) (string, bool, error) {
+	value, ok, err := s.SecretStore.Secret(ctx, which)
+	if which == domain.SecretUserToken && ok {
+		s.afterRead()
+	}
+	return value, ok, err
+}
+
+func TestStoreReadCannotRestoreForgottenSession(t *testing.T) {
+	t.Parallel()
+	store := porttest.NewSecrets(map[domain.SecretName]string{domain.SecretUserToken: freshToken(t, "old")})
+	var p *Provider
+	p = open(snapshotStore{store, func() { must(t, p.ForgetDevice(t.Context())) }}, &porttest.Transport{}, nowClock())
+	for range 2 {
+		token, err := p.UserToken(t.Context())
+		if token != "" || !errors.Is(err, domain.ErrNotRegistered) {
+			t.Fatal("a completed store read restored the forgotten session")
+		}
+	}
+}

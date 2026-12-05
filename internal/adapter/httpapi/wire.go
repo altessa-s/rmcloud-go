@@ -117,24 +117,31 @@ func (w *wire) sent(method string, u *url.URL, header http.Header, body []byte, 
 	_, _ = w.writer.Write([]byte(b.String()))
 }
 
-func (w *wire) received(status int, method string, u *url.URL, header http.Header, body []byte, intoFile bool, n int64) {
+func (w *wire) received(status int, method string, u, original *url.URL, header http.Header, body []byte, intoFile bool, n int64) {
+	if !w.on() {
+		return
+	}
+	bodyURL := u
+	if credentialURL(original) {
+		bodyURL = original
+	}
 	w.response(status, method, u, header, func(b *strings.Builder) {
-		writeBody(b, "←", u, header, body, intoFile, n, false, w.level)
+		writeBody(b, "←", bodyURL, header, body, intoFile, n, false, w.level)
 	})
 }
 
 // oversized is a response whose body passed limit and was dropped unread
 // past it.
 func (w *wire) oversized(status int, method string, u *url.URL, header http.Header, limit int64) {
+	if !w.on() {
+		return
+	}
 	w.response(status, method, u, header, func(b *strings.Builder) {
 		fmt.Fprintf(b, "  ← body: more than %d bytes — dropped\n", limit)
 	})
 }
 
 func (w *wire) response(status int, method string, u *url.URL, header http.Header, body func(*strings.Builder)) {
-	if !w.on() {
-		return
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var b strings.Builder
@@ -185,8 +192,11 @@ func writeHeaders(b *strings.Builder, arrow string, h http.Header) {
 	for name, values := range h {
 		for _, value := range values {
 			shown := value
-			if secretHeader(name) {
+			switch {
+			case secretHeader(name):
 				shown = maskSecret(value)
+			case strings.EqualFold(name, "Location"), strings.EqualFold(name, "Content-Location"), strings.EqualFold(name, "Referer"):
+				shown = safeURLText(value)
 			}
 			lines = append(lines, line{name, shown})
 		}
@@ -210,7 +220,7 @@ func writeBody(b *strings.Builder, arrow string, u *url.URL, header http.Header,
 	if skipBody || len(body) == 0 {
 		return
 	}
-	if u != nil && strings.Contains(u.Path, "/token/json/") {
+	if credentialURL(u) {
 		fmt.Fprintf(b, "  %s body: %d bytes (credential exchange — never printed)\n", arrow, len(body))
 		return
 	}
@@ -227,6 +237,10 @@ func writeBody(b *strings.Builder, arrow string, u *url.URL, header http.Header,
 		text += fmt.Sprintf("… (%d bytes in all)", len(body))
 	}
 	fmt.Fprintf(b, "  %s body: %s\n", arrow, text)
+}
+
+func credentialURL(u *url.URL) bool {
+	return u != nil && strings.Contains(u.Path, "/token/json/")
 }
 
 func readableType(contentType string) bool {
@@ -273,7 +287,7 @@ func maskSecret(value string) string {
 	scheme, rest, ok := strings.Cut(value, " ")
 	secret := value
 	prefix := ""
-	if ok {
+	if ok && (strings.EqualFold(scheme, "Bearer") || strings.EqualFold(scheme, "Basic")) {
 		prefix = scheme + " "
 		secret = rest
 	}
@@ -286,6 +300,14 @@ func maskSecret(value string) string {
 	return fmt.Sprintf("%s<len:%d:%x>", prefix, len(secret), sum[:4])
 }
 
+func safeURLText(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<invalid URL>"
+	}
+	return safeURL(u)
+}
+
 func safeURL(u *url.URL) string {
 	if u == nil {
 		return "<no url>"
@@ -295,6 +317,9 @@ func safeURL(u *url.URL) string {
 	clone.RawQuery = ""
 	clone.ForceQuery = false
 	clone.Opaque = ""
+	clone.User = nil
+	clone.Fragment = ""
+	clone.RawFragment = ""
 	text := clone.String()
 	if n > 0 {
 		text += fmt.Sprintf(" (+%d query items)", n)

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/altessa-s/rmcloud-go/internal/domain"
+	"github.com/altessa-s/rmcloud-go/internal/domaintest"
 	"github.com/altessa-s/rmcloud-go/internal/port"
 )
 
@@ -148,7 +150,8 @@ func TestRedirectTokenStaysOnOrigin(t *testing.T) {
 		n      int
 	}{
 		{"not carried\" host=b.example\n", 3},
-		{"not carried\" host=a.example\n", 3},
+		{"not carried\" host=a.example\n", 1},
+		{"token restored\" host=a.example\n", 2},
 		{"not carried\" host=B.Example\n", 1},
 		{"not carried\" host=host.example\n", 1},
 		{"not carried\" host=sub.a.example\n", 1},
@@ -277,4 +280,41 @@ func hopTo(t *testing.T, prev *http.Request, raw string) *http.Request {
 	must(t, err)
 	r.Response = &http.Response{Request: prev, StatusCode: http.StatusFound}
 	return r
+}
+
+func TestRedirectKeepsForeignOriginUnauthenticated(t *testing.T) {
+	t.Parallel()
+	tr := testTransport(nil)
+	start := reqWithAuth(t, "https://a.example/one", "Bearer fixture")
+	away := hopTo(t, start, "https://b.example/two")
+	must(t, tr.checkRedirect(away, []*http.Request{start}))
+	next := hopTo(t, away, "https://b.example/three")
+	must(t, tr.checkRedirect(next, []*http.Request{start, away}))
+	if authorizationOf(next.Header) != "" {
+		t.Fatal("foreign origin received authorization")
+	}
+}
+
+func TestRedirectRefusesForeignCredentialBody(t *testing.T) {
+	t.Parallel()
+	const location = "https://user:fixture-password@b.example/device?key=fixture-query#fixture-fragment"
+	start := mustURL(t, "https://a.example/token/json/2/device/new")
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		defer func() { _ = r.Body.Close() }()
+		if r.URL.Host != start.Host {
+			t.Fatal("allowed the credential request body to leave its origin")
+		}
+		return httpResp(r, http.StatusTemporaryRedirect, http.Header{"Location": {location}}, ""), nil
+	})
+	tr := testTransport(nil, WithRoundTripper(rt))
+
+	_, err := tr.RoundTrip(t.Context(), port.Request{URL: start, Method: http.MethodPost, Body: []byte("registration")})
+	if !domaintest.SameError(err, domain.Transport(domain.ReasonBlocked)) {
+		t.Fatalf("redirect error = %v, want blocked", err)
+	}
+	for _, secret := range []string{"fixture-password", "fixture-query", "fixture-fragment"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("redirect error exposed %q", secret)
+		}
+	}
 }

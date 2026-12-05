@@ -62,21 +62,21 @@ func (a RootAdvisory) Remarks(previous *RootAdvisory) []string {
 		return nil
 	}
 	var remarks []string
-	if !sameInt(a.SchemaVersion, previous.SchemaVersion) {
+	if !sameValue(a.SchemaVersion, previous.SchemaVersion) {
 		remarks = append(remarks, "schema "+spellInt(previous.SchemaVersion)+" → "+spellInt(a.SchemaVersion))
 	}
-	if !sameString(a.DeletedImmutableAction, previous.DeletedImmutableAction) {
+	if !sameValue(a.DeletedImmutableAction, previous.DeletedImmutableAction) {
 		remarks = append(remarks, "deletedImmutableAction "+spellString(previous.DeletedImmutableAction)+" → "+spellString(a.DeletedImmutableAction))
 	}
-	if !sameInt(a.MaxNetworkJobs, previous.MaxNetworkJobs) {
+	if !sameValue(a.MaxNetworkJobs, previous.MaxNetworkJobs) {
 		remarks = append(remarks,
 			"maxNetworkJobs "+spellInt(previous.MaxNetworkJobs)+" → "+spellInt(a.MaxNetworkJobs)+
 				" (not followed: this client keeps its own ceiling)")
 	}
-	if !sameBool(a.HasMissingHashes, previous.HasMissingHashes) || !sameInt(a.MissingHashes, previous.MissingHashes) {
+	if !sameValue(a.HasMissingHashes, previous.HasMissingHashes) || !sameValue(a.MissingHashes, previous.MissingHashes) {
 		remarks = append(remarks, a.missingHashesRemark())
 	}
-	if !sameBool(a.DisableHTTP2, previous.DisableHTTP2) {
+	if !sameValue(a.DisableHTTP2, previous.DisableHTTP2) {
 		remarks = append(remarks,
 			"disableHTTP2 "+spellBool(previous.DisableHTTP2)+" → "+spellBool(a.DisableHTTP2)+
 				" (not followed: the system transport negotiates the protocol)")
@@ -124,31 +124,17 @@ func (a RootAdvisory) missingHashesRemark() string {
 }
 
 func (a RootAdvisory) equal(b RootAdvisory) bool {
-	return sameInt(a.SchemaVersion, b.SchemaVersion) &&
-		sameString(a.DeletedImmutableAction, b.DeletedImmutableAction) &&
-		sameInt(a.MaxNetworkJobs, b.MaxNetworkJobs) &&
-		sameBool(a.HasMissingHashes, b.HasMissingHashes) &&
-		sameInt(a.MissingHashes, b.MissingHashes) &&
-		sameBool(a.DisableHTTP2, b.DisableHTTP2)
+	return sameValue(a.SchemaVersion, b.SchemaVersion) &&
+		sameValue(a.DeletedImmutableAction, b.DeletedImmutableAction) &&
+		sameValue(a.MaxNetworkJobs, b.MaxNetworkJobs) &&
+		sameValue(a.HasMissingHashes, b.HasMissingHashes) &&
+		sameValue(a.MissingHashes, b.MissingHashes) &&
+		sameValue(a.DisableHTTP2, b.DisableHTTP2)
 }
 
-func sameInt(a, b *int) bool {
+func sameValue[T comparable](a, b *T) bool {
 	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
-func sameString(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
-func sameBool(a, b *bool) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
+		return a == b
 	}
 	return *a == *b
 }

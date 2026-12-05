@@ -79,6 +79,7 @@ func Build(cfg Config) Parts {
 		httpOpts = append(httpOpts, httpapi.WithoutSSRFProtection())
 	}
 	trip := httpapi.New(httpOpts...)
+	pools := &transports{Transport: trip}
 
 	account := auth.New(cfg.Secrets, trip, clk,
 		auth.WithEndpoints(cfg.Endpoints),
@@ -93,9 +94,11 @@ func Build(cfg Config) Parts {
 	case !discovering:
 		hosts = discovery.NewResolver(cfg.Endpoints, clk, discovery.WithPinned(), discovery.WithLogger(cfg.Logger))
 	default:
+		d := httpapi.NewDiscovery(cfg.RoundTripper, httpapi.WithRootCAs(cfg.RootCAs))
+		pools.other = append(pools.other, d)
 		hosts = discovery.NewResolver(cfg.Endpoints, clk,
 			discovery.WithTokens(account),
-			discovery.WithDiscovery(httpapi.NewDiscovery(cfg.RoundTripper, httpapi.WithRootCAs(cfg.RootCAs))),
+			discovery.WithDiscovery(d),
 			discovery.WithLogger(cfg.Logger),
 		)
 	}
@@ -106,13 +109,19 @@ func Build(cfg Config) Parts {
 		syncstore.WithUserAgent(cfg.UserAgent),
 		syncstore.WithLogger(cfg.Logger),
 	)
+	socket := cfg.RoundTripper
+	if socket == nil {
+		pooled := httpapi.Pooled(cfg.RootCAs)
+		pools.other = append(pools.other, pooled)
+		socket = pooled
+	}
 	stream := notify.New(
-		hosts, account, ws.Dialer{Transport: socketTransport(cfg.RoundTripper, cfg.RootCAs)}, clk,
+		hosts, account, ws.Dialer{Transport: socket}, clk,
 		cfg.OnSignal,
 		notify.WithUserAgent(cfg.UserAgent),
 		notify.WithLogger(cfg.Logger),
 	)
-	return Parts{Store: store, Account: account, Stream: stream, Transport: trip}
+	return Parts{Store: store, Account: account, Stream: stream, Transport: pools}
 }
 
 // Files is the local filesystem behind the port.
@@ -127,11 +136,15 @@ func DefaultUserAgent() string {
 	return ""
 }
 
-// socketTransport carries the notification upgrade: the host's round
-// tripper, or a pooled transport with the clients' TLS.
-func socketTransport(rt http.RoundTripper, roots *x509.CertPool) http.RoundTripper {
-	if rt != nil {
-		return rt
+// Discovery requests and refused socket upgrades can both leave idle HTTP connections.
+type transports struct {
+	*httpapi.Transport
+	other []port.IdleCloser
+}
+
+func (t *transports) CloseIdleConnections() {
+	t.Transport.CloseIdleConnections()
+	for _, pool := range t.other {
+		pool.CloseIdleConnections()
 	}
-	return httpapi.Pooled(roots)
 }

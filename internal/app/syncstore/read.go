@@ -7,6 +7,7 @@ package syncstore
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/altessa-s/rmcloud-go/internal/domain"
 )
@@ -15,35 +16,22 @@ import (
 // first. A 404 drops that version and tries the other path. When both
 // paths are missing, the error is no root yet.
 func (c *Client) Root(ctx context.Context) (domain.Root, error) {
-	if version, ok := c.cachedVersion(); ok {
+	order := [2]domain.RootVersion{domain.RootV4, domain.RootV3}
+	preferred, _ := c.cachedVersion()
+	if preferred == domain.RootV3 {
+		order[0], order[1] = order[1], order[0]
+	}
+
+	for _, version := range order {
 		root, err := c.rootAt(ctx, version)
 		if err == nil || !isNotFound(err) {
 			return root, err
 		}
-		c.clearVersion(version)
-		for _, other := range rootReadOrder() {
-			if other == version {
-				continue
-			}
-			root, err = c.rootAt(ctx, other)
-			if err == nil || !isNotFound(err) {
-				return root, err
-			}
+		if version == preferred {
+			c.clearVersion(version)
 		}
-		return domain.Root{}, domain.ErrNoRootYet
 	}
-	var last error
-	for _, version := range rootReadOrder() {
-		root, err := c.rootAt(ctx, version)
-		if err == nil || !isNotFound(err) {
-			return root, err
-		}
-		last = err
-	}
-	if isNotFound(last) {
-		return domain.Root{}, domain.ErrNoRootYet
-	}
-	return domain.Root{}, last
+	return domain.Root{}, domain.ErrNoRootYet
 }
 
 func (c *Client) rootAt(ctx context.Context, version domain.RootVersion) (domain.Root, error) {
@@ -79,7 +67,7 @@ func (c *Client) Blob(ctx context.Context, hash, name string, verify bool) ([]by
 	}
 	if verify {
 		actual := domain.BlobHash(body)
-		if actual != hash {
+		if !strings.EqualFold(actual, hash) {
 			return nil, domain.HashMismatch(hash, actual)
 		}
 	}
@@ -98,13 +86,14 @@ func (c *Client) BlobFile(ctx context.Context, hash, name string, expecting int6
 		return "", err
 	}
 	digest, err := c.files.Digest(ctx, path)
-	if err != nil {
-		_ = c.files.Remove(path)
-		return "", err
+	if err == nil && !strings.EqualFold(digest.SHA256, hash) {
+		err = domain.HashMismatch(hash, digest.SHA256)
 	}
-	if digest.SHA256 != hash {
-		_ = c.files.Remove(path)
-		return "", domain.HashMismatch(hash, digest.SHA256)
+	if err != nil {
+		if removeErr := c.files.Remove(path); removeErr != nil {
+			return "", errors.Join(err, removeErr)
+		}
+		return "", err
 	}
 	return path, nil
 }

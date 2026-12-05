@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -31,8 +32,7 @@ func (t *Transport) do(
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
-		t.wire.failed(method, snap, err.Error())
-		return nil, snap, method, classify(ctx, err)
+		return nil, snap, method, t.failure(ctx, method, snap, err)
 	}
 	if resp != nil && resp.Body == nil {
 		resp.Body = io.NopCloser(bytes.NewReader(nil))
@@ -52,8 +52,9 @@ func (t *Transport) readMemory(
 	}
 	defer func() { _ = resp.Body.Close() }()
 	watch := watchIdle(resp.Body, t.idleReadTimeout, stall)
-	defer watch.stop()
 	body, err := readLimited(watch, memoryLimit, resp.ContentLength)
+	watch.stop()
+
 	if errors.Is(err, errTooBig) {
 		// The count is the ceiling plus one, as copyLimited reports it.
 		n := memoryLimit + 1
@@ -62,17 +63,19 @@ func (t *Transport) readMemory(
 		t.wire.oversized(resp.StatusCode, finalMethod, finalURL, resp.Header, memoryLimit)
 		return port.Response{}, domain.OversizedResponse(n, memoryLimit)
 	}
+	// Closing a canceled response can yield EOF even when the body was incomplete.
+	if callerErr := ctx.Err(); callerErr != nil {
+		return port.Response{}, t.failure(ctx, method, snap, callerErr)
+	}
+	if watch.expired.Load() {
+		t.wire.failed(method, snap, errIdleRead.Error())
+		return port.Response{}, domain.Transport(domain.ReasonTimedOut)
+	}
 	if err != nil {
-		if watch.expired.Load() && ctx.Err() == nil {
-			// The read failed because the watch canceled it. The error in
-			// hand is a cancellation, which would read as the caller's.
-			t.wire.failed(method, snap, errIdleRead.Error())
-			return port.Response{}, domain.Transport(domain.ReasonTimedOut)
-		}
-		return t.fail(ctx, method, snap, err)
+		return port.Response{}, t.failure(ctx, method, snap, err)
 	}
 	finalURL, finalMethod := finalHop(resp, snap, method)
-	t.wire.received(resp.StatusCode, finalMethod, finalURL, resp.Header, body, false, int64(len(body)))
+	t.wire.received(resp.StatusCode, finalMethod, finalURL, snap, resp.Header, body, false, int64(len(body)))
 	return port.Response{
 		Status: resp.StatusCode,
 		Header: cloneHeader(resp.Header),
@@ -80,9 +83,21 @@ func (t *Transport) readMemory(
 	}, nil
 }
 
-func (t *Transport) fail(ctx context.Context, method string, snap *url.URL, err error) (port.Response, error) {
-	t.wire.failed(method, snap, err.Error())
-	return port.Response{}, classify(ctx, err)
+// failure classifies err for the caller and logs a scrubbed detail instead of
+// err's text: both the HTTP client and a response body can put credentials in
+// an error message.
+func (t *Transport) failure(ctx context.Context, method string, snap *url.URL, err error) error {
+	failure := classify(ctx, err)
+	if t.wire.on() {
+		detail := "HTTP transport error"
+		if ue, ok := errors.AsType[*url.Error](err); ok && errors.Is(ue.Err, errRedirectLimit) {
+			detail = fmt.Sprintf("%s %q: %s", ue.Op, safeURLText(ue.URL), errRedirectLimit)
+		} else if callerErr := ctx.Err(); callerErr != nil {
+			detail = callerErr.Error()
+		}
+		t.wire.failed(method, snap, detail)
+	}
+	return failure
 }
 
 func newRequest(ctx context.Context, req port.Request) (*http.Request, error) {
@@ -95,13 +110,7 @@ func newRequest(ctx context.Context, req port.Request) (*http.Request, error) {
 		return nil, err
 	}
 	if req.Header != nil {
-		h := make(http.Header, len(req.Header))
-		for key, values := range req.Header {
-			cp := make([]string, len(values))
-			copy(cp, values)
-			h[key] = cp
-		}
-		httpReq.Header = h
+		httpReq.Header = http.Header(req.Header).Clone()
 	}
 	return httpReq, nil
 }
@@ -168,11 +177,5 @@ func cloneHeader(h http.Header) port.Header {
 	if len(h) == 0 {
 		return nil
 	}
-	out := make(port.Header, len(h))
-	for key, values := range h {
-		cp := make([]string, len(values))
-		copy(cp, values)
-		out[key] = cp
-	}
-	return out
+	return port.Header(h.Clone())
 }

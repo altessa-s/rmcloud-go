@@ -127,7 +127,7 @@ func (p Policy) backoff() coreretry.NextDelayFunc {
 // means no cap, so a zero policy is held at one try.
 func (p Policy) options(clk clock.Clock) []coreretry.Option {
 	return []coreretry.Option{
-		coreretry.WithMaxAttempts(max(p.MaxAttempts-1, 0)),
+		coreretry.WithMaxAttempts(max(p.MaxAttempts, 1) - 1),
 		coreretry.WithClock(clk),
 		coreretry.WithShouldRetry(func(err error) bool {
 			cloud, ok := errors.AsType[domain.Error](err)

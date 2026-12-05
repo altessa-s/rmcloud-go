@@ -18,6 +18,11 @@ import (
 // at all, which only this transport can meet.
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() == nil {
+		// net/http wraps a redirect refusal with the raw Location header.
+		if te, ok := errors.AsType[*domain.TransportError](err); ok && te != nil {
+			return te
+		}
+
 		// Both come wrapped in errors neterr would read as a lost connection
 		// or an unreachable host, which would repeat the call and demote the
 		// region host. Neither says the host is gone.

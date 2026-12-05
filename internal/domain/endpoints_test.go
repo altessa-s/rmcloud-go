@@ -185,3 +185,11 @@ func FuzzTrustedHost(f *testing.F) {
 		}
 	})
 }
+
+func TestOverrideNeedsAHostname(t *testing.T) {
+	t.Parallel()
+	got, err := FromEnvironment(map[string]string{"RMCLOUD_HOST": "https://:443"})
+	if err == nil || got != Production() {
+		t.Fatalf("port-only override selected %s, error %v", got.SyncHost.Host, err)
+	}
+}

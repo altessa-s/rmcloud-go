@@ -10,10 +10,13 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/altessa-s/rmcloud-go/internal/port"
 )
 
 func TestParseLevel(t *testing.T) {
@@ -69,7 +72,7 @@ func TestWireAnnounce(t *testing.T) {
 	var off bytes.Buffer
 	wo := &wire{level: LevelOff, writer: &off}
 	wo.sent(http.MethodGet, &u, http.Header{"Accept": {"*/*"}}, []byte("x"), false)
-	wo.received(200, http.MethodGet, &u, nil, []byte("x"), false, 1)
+	wo.received(200, http.MethodGet, &u, nil, nil, []byte("x"), false, 1)
 	wo.redirected(302, &u)
 	wo.failed(http.MethodGet, &u, "boom")
 	if off.Len() != 0 {
@@ -79,7 +82,7 @@ func TestWireAnnounce(t *testing.T) {
 	var quiet bytes.Buffer
 	wb := &wire{level: LevelBodies, writer: &quiet}
 	wb.redirected(302, &u)
-	wb.received(200, http.MethodPost, &u, nil, []byte("hi"), false, 2)
+	wb.received(200, http.MethodPost, &u, nil, nil, []byte("hi"), false, 2)
 	wb.failed(http.MethodGet, &u, "boom")
 	if strings.Contains(quiet.String(), "wire log on") || strings.Contains(quiet.String(), "shape of the library") {
 		t.Fatalf("announced without sent\n%s", quiet.String())
@@ -187,7 +190,7 @@ func TestSafeURL(t *testing.T) {
 	}
 	kept := mustURL(t, "https://user:secret@host/path?a=1#frag")
 	before := kept.String()
-	if got := safeURL(&kept); got != "https://user:secret@host/path#frag (+1 query items)" {
+	if got := safeURL(&kept); got != "https://host/path (+1 query items)" {
 		t.Fatal(got)
 	}
 	if kept.String() != before {
@@ -288,7 +291,7 @@ func TestWireBody(t *testing.T) {
 	var buf bytes.Buffer
 	check := mustURL(t, "https://host/sync/v3/check-files")
 	w := &wire{level: LevelBodies, writer: &buf}
-	w.received(400, http.MethodPost, &check, http.Header{"Content-Type": {"application/json"}}, []byte("invalid root schema"), false, 0)
+	w.received(400, http.MethodPost, &check, nil, http.Header{"Content-Type": {"application/json"}}, []byte("invalid root schema"), false, 0)
 	first, _, _ := strings.Cut(buf.String(), "\n")
 	if first != "← 400 POST https://host/sync/v3/check-files" || !strings.Contains(buf.String(), "invalid root schema") || strings.Contains(buf.String(), "wire log on") {
 		t.Fatalf("golden response\n%s", buf.String())
@@ -309,7 +312,7 @@ func TestWireBody(t *testing.T) {
 		t.Fatalf("oversized log\n%s", buf.String())
 	}
 	buf.Reset()
-	w.received(200, http.MethodGet, &check, nil, nil, true, 0)
+	w.received(200, http.MethodGet, &check, nil, nil, nil, true, 0)
 	if !strings.Contains(buf.String(), "  ← body: 0 bytes into a file") {
 		t.Fatal(buf.String())
 	}
@@ -346,4 +349,62 @@ type errWriter struct {
 func (w *errWriter) Write(p []byte) (int, error) {
 	w.Buffer.Write(p)
 	return len(p), errors.New("write failed")
+}
+
+func TestWireRedactsURLHeadersAndWholeSecrets(t *testing.T) {
+	t.Parallel()
+	u := mustURL(t, "https://account:fixture@host/path?key=fixture#fixture")
+	var buf bytes.Buffer
+	w := &wire{level: LevelHeaders, writer: &buf}
+	w.sent(http.MethodGet, &u, http.Header{
+		"Cookie":   {"sid=fixture; theme=light"},
+		"X-Secret": {"fixture value"},
+		"Referer":  {"https://host/previous?key=fixture"},
+	}, nil, false)
+	w.received(302, http.MethodGet, &u, nil, http.Header{"Location": {"/next?key=fixture"}}, nil, false, 0)
+	if strings.Contains(buf.String(), "fixture") {
+		t.Fatal("request or response metadata exposed a credential")
+	}
+}
+
+func TestWireRedactsFailedRequestURL(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	tr := testTransport(&buf, WithLevel(LevelHeaders), WithRoundTripper(&captureRT{err: errors.New("offline")}))
+	_, err := tr.RoundTrip(t.Context(), port.Request{URL: mustURL(t, "https://host/path?key=fixture")})
+	if err == nil || strings.Contains(buf.String(), "fixture") {
+		t.Fatal("expected a failed exchange with its query removed")
+	}
+}
+
+func TestWireHidesRedirectedTokenResponse(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/token/json/2/user/new" {
+			return httpResp(r, 302, http.Header{"Location": {"/result"}}, ""), nil
+		}
+		return httpResp(r, 200, http.Header{"Content-Type": {"text/plain"}}, "fixture-token"), nil
+	})
+	tr := testTransport(&buf, WithLevel(LevelBodies), WithRoundTripper(rt))
+	resp, err := tr.RoundTrip(t.Context(), port.Request{URL: mustURL(t, "https://host/token/json/2/user/new")})
+	must(t, err)
+	if string(resp.Body) != "fixture-token" || strings.Contains(buf.String(), "fixture-token") {
+		t.Fatal("redirected token response must reach the caller privately")
+	}
+}
+
+func TestWireRedactsBodyReadErrors(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	readErr := &url.Error{Op: "read", URL: "https://host/document?signature=fixture", Err: io.ErrUnexpectedEOF}
+	tr := testTransport(&buf, WithLevel(LevelHeaders), WithRoundTripper(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		resp := httpResp(r, http.StatusOK, nil, "")
+		resp.Body = errReadCloser{readErr}
+		return resp, nil
+	})))
+	_, err := tr.RoundTrip(t.Context(), port.Request{URL: mustURL(t, "https://host/document")})
+	if err == nil || !strings.Contains(buf.String(), "←!") || strings.Contains(buf.String(), "fixture") {
+		t.Fatal("expected a failed body read with its query removed")
+	}
 }

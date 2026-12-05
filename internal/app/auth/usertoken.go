@@ -30,6 +30,10 @@ type userTokenCache struct {
 	// rejected is the user token a server refused. Nil means nothing was
 	// refused; the empty string is a token that happened to be empty.
 	rejected *redacted.RedactedString
+	// A failed deletion can leave a previous registration's token in the store.
+	ignoreStored bool
+	// A completed exchange or session change makes earlier store reads obsolete.
+	generation uint64
 }
 
 func (c *userTokenCache) usable(now time.Time) (redacted.RedactedString, bool) {
@@ -68,10 +72,16 @@ func (c *userTokenCache) rejects(token redacted.RedactedString) bool {
 // not consult ctx at all.
 func (p *Provider) UserToken(ctx context.Context) (redacted.RedactedString, error) {
 	p.mu.Lock()
+	session := p.session
+	generation := p.cache.generation
+	ignoreStored := p.cache.ignoreStored
 	token, ok := p.cache.usable(p.serverNowLocked())
 	p.mu.Unlock()
 	if ok {
 		return token, nil
+	}
+	if ignoreStored {
+		return p.sharedBuy(ctx, session)
 	}
 
 	// Another process may have written a fresh token into the store. The
@@ -86,18 +96,27 @@ func (p *Provider) UserToken(ctx context.Context) (redacted.RedactedString, erro
 	}
 
 	p.mu.Lock()
+	// A slow store may have read the previous registration before it was forgotten.
+	if session != p.session {
+		p.mu.Unlock()
+		return "", domain.ErrNotRegistered
+	}
+
 	now := p.serverNowLocked()
 	if token, hit := p.cache.usable(now); hit {
 		p.mu.Unlock()
 		return token, nil
 	}
-	if ok && !p.cache.rejects(stored) && domain.IsFresh(stored.Expose(), now) {
+	if ok && generation == p.cache.generation && !p.cache.rejects(stored) && domain.IsFresh(stored.Expose(), now) {
 		p.cache.remember(stored, now)
 		p.mu.Unlock()
 		return stored, nil
 	}
-	session := p.session
 	p.mu.Unlock()
+	return p.sharedBuy(ctx, session)
+}
+
+func (p *Provider) sharedBuy(ctx context.Context, session uint64) (redacted.RedactedString, error) {
 	bought, err := p.buys.Do(ctx, session, func(work context.Context) (redacted.RedactedString, error) {
 		return p.buy(work, session)
 	})
@@ -134,12 +153,16 @@ func (p *Provider) InvalidateUserToken(refused redacted.RedactedString) {
 	}
 }
 
-// forgetUserLocked drops everything this process remembers about a user
-// token and moves the registration session. The in-flight buy is left
-// running; its channel stays open until that buy finishes.
-func (p *Provider) forgetUserLocked() {
+// finishSession invalidates in-flight reads and buys after the device token changes.
+// A stored user token is eligible again once its deletion or replacement succeeds.
+func (p *Provider) finishSession(userTokenCleared bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.cache.ignoreStored = !userTokenCleared
 	p.cache.drop()
 	p.cache.rejected = nil
+	p.cache.generation++
 	p.session++
 }
 
@@ -241,8 +264,12 @@ func (p *Provider) buy(ctx context.Context, session uint64) (redacted.RedactedSt
 		p.logger().Error("the user token could not be kept in the store", "err", err)
 	}
 	p.mu.Lock()
+	if err == nil {
+		p.cache.ignoreStored = false
+	}
 	p.cache.remember(token, now)
 	p.cache.rejected = nil
+	p.cache.generation++
 	p.mu.Unlock()
 	p.logger().Debug("got user token")
 	return token, nil

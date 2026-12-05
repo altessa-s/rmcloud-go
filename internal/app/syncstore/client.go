@@ -52,11 +52,6 @@ func (p pinned) Endpoints(context.Context) domain.Endpoints { return p.endpoints
 
 func (p pinned) SyncHostFailed() {}
 
-// rootReadOrder is v4, then v3. A 404 is the only reason to try the next path.
-func rootReadOrder() [2]domain.RootVersion {
-	return [2]domain.RootVersion{domain.RootV4, domain.RootV3}
-}
-
 // productionHosts is the default host source: production, pinned.
 func productionHosts() Hosts { return pinned{endpoints: domain.Production()} }
 
@@ -119,10 +114,7 @@ func (c *Client) clearVersion(version domain.RootVersion) {
 // lock is released. An empty remark is silent, and the advisory is kept anyway.
 func (c *Client) note(advisory domain.RootAdvisory) {
 	c.mu.Lock()
-	var previous *domain.RootAdvisory
-	if c.lastAdvisory != nil {
-		previous = new(*c.lastAdvisory)
-	}
+	previous := c.lastAdvisory
 	c.lastAdvisory = new(advisory)
 	c.mu.Unlock()
 	remarks := advisory.Remarks(previous)

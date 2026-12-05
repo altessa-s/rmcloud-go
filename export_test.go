@@ -55,6 +55,10 @@ func TestPublicSurface(t *testing.T) {
 	}
 }
 
+type opaqueHTTPError struct{ error }
+
+func (opaqueHTTPError) Kind() rmcloud.Kind { return rmcloud.KindHTTP }
+
 func TestErrorPredicates(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -69,6 +73,9 @@ func TestErrorPredicates(t *testing.T) {
 		{name: "offline", err: &rmcloud.TransportError{Reason: rmcloud.ReasonNotConnectedToInternet}},
 		{name: "not protocol", err: errors.New("plain")},
 		{name: "nil", err: nil},
+		{name: "opaque HTTP error", err: opaqueHTTPError{errors.New("no status")}},
+		{name: "nil HTTP error", err: (*rmcloud.HTTPError)(nil)},
+		{name: "nil transport error", err: (*rmcloud.TransportError)(nil)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

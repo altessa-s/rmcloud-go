@@ -35,8 +35,8 @@ func IsDocumentUnavailable(err error) bool {
 	case KindUnsupportedSchema, KindMalformedIndex, KindHashMismatch, KindMissingHash:
 		return true
 	case KindHTTP:
-		e, _ := errors.AsType[*HTTPError](err)
-		return e.Status == StatusNotFound
+		e, ok := errors.AsType[*HTTPError](err)
+		return ok && e != nil && e.Status == StatusNotFound
 	default:
 		return false
 	}
@@ -47,7 +47,7 @@ func IsDocumentUnavailable(err error) bool {
 // not qualify.
 func IsHostUnreachable(err error) bool {
 	e, ok := errors.AsType[*TransportError](err)
-	if !ok {
+	if !ok || e == nil {
 		return false
 	}
 	switch e.Reason { //nolint:exhaustive // only these reasons mean the host is not there

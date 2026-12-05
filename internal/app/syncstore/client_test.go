@@ -794,3 +794,18 @@ func TestDefaultSendsNoUserAgent(t *testing.T) {
 		t.Fatalf("user agent %v", values)
 	}
 }
+
+func TestUppercaseBlobAddresses(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	body := []byte("document")
+	hash := strings.ToUpper(domain.BlobHash(body))
+	r.trip.Enqueue(porttest.Reply{Body: body}, porttest.Reply{Body: body})
+	got, err := r.client.Blob(t.Context(), hash, "document", true)
+	if err != nil || !bytes.Equal(got, body) {
+		t.Errorf("Blob = %q, %v", got, err)
+	}
+	path, err := r.client.BlobFile(t.Context(), hash, "document", 0, nil)
+	must(t, err)
+	must(t, os.Remove(path))
+}

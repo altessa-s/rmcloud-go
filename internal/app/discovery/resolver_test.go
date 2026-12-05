@@ -967,3 +967,19 @@ func TestResolverRequiresAClock(t *testing.T) {
 	}()
 	NewResolver(domain.Production(), nil)
 }
+
+func TestDiscoveryCacheFollowsRegionChange(t *testing.T) {
+	t.Parallel()
+	tokens := &switchTokens{}
+	tokens.set(euToken(), nil)
+	trip := &recTrip{status: 200, body: `{"notifications":"eu.notes.remarkable.com"}`}
+	r := NewResolver(domain.Production(), clock.Real(), WithTokens(tokens), WithDiscovery(trip))
+	if got := r.Notifications(t.Context()); got.Host != "eu.notes.remarkable.com" {
+		t.Fatal(got.Host)
+	}
+	tokens.set(testJWT(`{"tectonic":"us"}`), nil)
+	trip.body = `{"notifications":"us.notes.remarkable.com"}`
+	if got := r.Notifications(t.Context()); got.Host != "us.notes.remarkable.com" || trip.calls.Load() != 2 {
+		t.Fatalf("region change resolved %s after %d discovery calls", got.Host, trip.calls.Load())
+	}
+}

@@ -57,7 +57,9 @@ func New(opts ...Option) *Transport {
 	if t.wire.writer == nil {
 		t.wire.writer = slogDebugWriter{log: t.logger}
 	}
-	t.memBase, t.upBase, t.dlBase = t.baseTransports()
+	if t.host == nil {
+		t.memBase, t.upBase, t.dlBase = t.baseTransports()
+	}
 	t.memory = t.client(t.memBase)
 	t.upload = t.client(t.upBase)
 	t.download = t.client(t.dlBase)
