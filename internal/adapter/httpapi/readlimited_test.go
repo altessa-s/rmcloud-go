@@ -92,3 +92,13 @@ func TestReadLimitedGrowsInFewSteps(t *testing.T) {
 		t.Fatalf("%v allocations, want at most %v", allocs, want)
 	}
 }
+
+func TestReadLimitedBoundsGrowthByCeiling(t *testing.T) {
+	t.Parallel()
+	const limit = 1000
+	body := strings.Repeat("x", limit)
+	got, err := readLimited(strings.NewReader(body), limit, -1)
+	if err != nil || string(got) != body || cap(got) > limit+1 {
+		t.Fatalf("length %d, capacity %d, error %v", len(got), cap(got), err)
+	}
+}

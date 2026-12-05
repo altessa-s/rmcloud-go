@@ -56,11 +56,11 @@ func chooseNotifications(answer *discovered, ep domain.Endpoints, region string)
 // whose ctx ends first gets no document. Auth drift is logged once per call
 // that stores a parsed document.
 func (r *Resolver) discover(ctx context.Context, loc url.URL) *discovered {
-	if answer, fresh := r.cached(); fresh {
+	if answer, fresh := r.cached(loc); fresh {
 		return answer
 	}
 	answer, err := r.discovery.Do(ctx, loc.String(), func(work context.Context) (*discovered, error) {
-		if answer, fresh := r.cached(); fresh {
+		if answer, fresh := r.cached(loc); fresh {
 			return answer, nil
 		}
 		// Capture the time before the fetch. A clock that jumps while the
@@ -73,6 +73,7 @@ func (r *Resolver) discover(ctx context.Context, loc url.URL) *discovered {
 		r.mu.Lock()
 		r.attempt = answer
 		r.attemptAt = at
+		r.attemptURL = loc
 		r.haveAttempt = true
 		r.mu.Unlock()
 		if answer != nil {
@@ -87,10 +88,10 @@ func (r *Resolver) discover(ctx context.Context, loc url.URL) *discovered {
 }
 
 // cached is the last discovery attempt while it is younger than an hour.
-func (r *Resolver) cached() (*discovered, bool) {
+func (r *Resolver) cached(loc url.URL) (*discovered, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.haveAttempt && r.clock.Now().Sub(r.attemptAt) < domain.DiscoveryTTL {
+	if r.haveAttempt && r.attemptURL == loc && r.clock.Now().Sub(r.attemptAt) < domain.DiscoveryTTL {
 		return r.attempt, true
 	}
 	return nil, false

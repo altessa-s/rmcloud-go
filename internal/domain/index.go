@@ -110,8 +110,10 @@ func (e Entry) Line() string {
 	return string(e.appendLine(make([]byte, 0, len(e.Hash)+len(e.Type)+len(e.DocumentID)+entryNumbersMax)))
 }
 
+const entrySeparators = 4
+
 // entryNumbersMax is room for the four separators and both integers.
-const entryNumbersMax = 4 + 2*20
+const entryNumbersMax = entrySeparators + 2*20
 
 // appendLine appends [Entry.Line] to dst.
 func (e Entry) appendLine(dst []byte) []byte {
@@ -152,38 +154,27 @@ func (ix Index) Entry(ext string) (Entry, bool) {
 // required and checked, and its count is kept in [Index.Declared] rather
 // than enforced. Empty lines after that count line are skipped.
 func Parse(text string) (Index, error) {
-	lines := splitNewlines(text)
-	for i, line := range lines {
-		lines[i] = strings.TrimSpace(line)
-	}
-	if len(lines) == 0 || lines[0] == "" {
-		return Index{}, MalformedIndex("", "empty index")
-	}
-	header := lines[0]
-	var schema Schema
-	switch Schema(header) {
-	case SchemaV3, SchemaV4:
-		schema = Schema(header)
-	default:
-		return Index{}, UnsupportedSchema(header)
-	}
-	lines = lines[1:]
-
-	var declared *int
-	if schema == SchemaV4 {
-		if len(lines) == 0 {
-			return Index{}, MalformedIndex("", countLineReason)
-		}
-		count, ok := countedRecords(lines[0])
+	lines := newIndexLines(text)
+	header, _ := lines.next()
+	ix := Index{Schema: Schema(strings.TrimSpace(header))}
+	switch ix.Schema {
+	case SchemaV3:
+	case SchemaV4:
+		raw, _ := lines.next()
+		line := strings.TrimSpace(raw)
+		count, ok := countedRecords(line)
 		if !ok {
-			return Index{}, MalformedIndex(lines[0], countLineReason)
+			return Index{}, MalformedIndex(line, countLineReason)
 		}
-		lines = lines[1:]
-		declared = new(count)
+		ix.Declared = new(count)
+	case "":
+		return Index{}, MalformedIndex("", "empty index")
+	default:
+		return Index{}, UnsupportedSchema(string(ix.Schema))
 	}
 
-	entries := make([]Entry, 0, len(lines))
-	for _, line := range lines {
+	for raw, more := lines.next(); more; raw, more = lines.next() {
+		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue
 		}
@@ -191,12 +182,15 @@ func Parse(text string) (Index, error) {
 		if err != nil {
 			return Index{}, err
 		}
-		entries = append(entries, entry)
+
+		if ix.Entries == nil {
+			// Four separators per record bound the estimate even in a file of blank lines.
+			capacity := min(strings.Count(text, ":")/entrySeparators, len(text)/entryNumbersMax+1)
+			ix.Entries = make([]Entry, 0, capacity)
+		}
+		ix.Entries = append(ix.Entries, entry)
 	}
-	if len(entries) == 0 {
-		entries = nil
-	}
-	return Index{Schema: schema, Entries: entries, Declared: declared}, nil
+	return ix, nil
 }
 
 const countLineReason = "expected a v4 count line of the form 0:<owner>:<count>:<size>"
@@ -208,8 +202,8 @@ const countLineReason = "expected a v4 count line of the form 0:<owner>:<count>:
 //
 // A leading '+' on a number is accepted.
 func countedRecords(line string) (int, bool) {
-	fields := strings.Split(line, ":")
-	if len(fields) != 4 || fields[0] != FileType {
+	var fields [4]string
+	if splitFields(line, fields[:]) != len(fields) || fields[0] != FileType {
 		return 0, false
 	}
 	count, err := strconv.ParseInt(fields[2], 10, 64)
@@ -339,51 +333,52 @@ func DecodeIndex(data []byte, expected string) (Index, Addressing, error) {
 	if !utf8.Valid(data) {
 		return Index{}, ByFileHash, MalformedIndex("", "index is not UTF-8")
 	}
-	fileHash := BlobHash(data)
 	index, err := Parse(string(data))
 	if err != nil {
 		return Index{}, ByFileHash, err
 	}
-	if fileHash == expected {
+	fileHash := BlobHash(data)
+	if strings.EqualFold(fileHash, expected) {
 		return index, ByFileHash, nil
 	}
-	if node, err := NodeHash(index.Entries); err == nil && node == expected {
+	if node, err := NodeHash(index.Entries); err == nil && strings.EqualFold(node, expected) {
 		return index, ByNodeHash, nil
 	}
 	return Index{}, ByFileHash, HashMismatch(expected, fileHash)
 }
 
-// splitNewlines breaks text at LF, CR, VT, FF, NEL, LS, and PS, and treats
-// CR LF as one break. Empty text has no lines. A trailing break keeps
-// the empty line after it.
-func splitNewlines(text string) []string {
-	if text == "" {
-		return nil
-	}
-	// Converting to runes replaces each invalid byte with U+FFFD; the lines
-	// below are substrings, so do that up front to keep the same result.
+// indexLines recognizes LF, CR, VT, FF, NEL, LS, and PS, with CR LF as one break.
+type indexLines struct {
+	rest string
+	more bool // a trailing break leaves one empty line
+}
+
+func newIndexLines(text string) indexLines {
+	// Each invalid byte historically decodes to a separate replacement rune.
 	if !utf8.ValidString(text) {
 		text = string([]rune(text))
 	}
-	lines := make([]string, 0, strings.Count(text, "\n")+1)
-	start := 0
-	for i := 0; i < len(text); {
-		r, width := utf8.DecodeRuneInString(text[i:])
-		switch {
-		case r == '\r' && i+1 < len(text) && text[i+1] == '\n':
-			lines = append(lines, text[start:i])
-			i += 2
-			start = i
-		case isNewline(r):
-			lines = append(lines, text[start:i])
-			i += width
-			start = i
-		default:
-			i += width
+	return indexLines{rest: text, more: text != ""}
+}
+
+func (lines *indexLines) next() (string, bool) {
+	if !lines.more {
+		return "", false
+	}
+	text := lines.rest
+	for i, r := range text {
+		if isNewline(r) {
+			end := i + utf8.RuneLen(r)
+			if r == '\r' && end < len(text) && text[end] == '\n' {
+				end++
+			}
+			lines.rest = text[end:]
+			return text[:i], true
 		}
 	}
-	// A trailing break leaves start at the end, which keeps the empty line.
-	return append(lines, text[start:])
+	lines.rest = ""
+	lines.more = false
+	return text, true
 }
 
 func isNewline(r rune) bool {

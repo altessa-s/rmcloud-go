@@ -5,11 +5,17 @@
 package httpapi
 
 import (
-	"fmt"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/altessa-s/rmcloud-go/internal/domain"
 )
+
+const maxRedirects = 10
+
+var errRedirectLimit = errors.New("stopped after 10 redirects")
 
 // checkRedirect keeps the user token on the origin the call started from.
 //
@@ -17,9 +23,8 @@ import (
 // the stop, and that stop is logged by the caller as the original request
 // failing, not as an eleventh hop.
 func (t *Transport) checkRedirect(req *http.Request, via []*http.Request) error {
-	const maxRedirects = 10
 	if len(via) >= maxRedirects {
-		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		return errRedirectLimit
 	}
 	start := via[0]
 	var startURL *url.URL
@@ -30,26 +35,30 @@ func (t *Transport) checkRedirect(req *http.Request, via []*http.Request) error 
 	}
 	hop := req.URL
 	prev := previousURL(req, via)
-	token := original
-	if !sameOrigin(prev, hop) {
-		token = ""
-	}
-	if token == "" && sameOrigin(startURL, hop) {
+	token := ""
+	if sameOrigin(startURL, hop) {
 		token = original
+	} else if req.Body != nil && credentialURL(startURL) {
+		// Registration carries the pairing code in the body of a replayed POST.
+		return domain.Transport(domain.ReasonBlocked)
 	}
 	setAuthorization(req.Header, token)
 	prevAuth := ""
 	if n := len(via); n > 0 && via[n-1] != nil {
 		prevAuth = authorizationOf(via[n-1].Header)
 	}
-	if authorizationOf(req.Header) != prevAuth {
+	if !sameOrigin(prev, hop) && token != prevAuth {
 		host := "elsewhere"
 		if hop != nil {
 			if h := hop.Hostname(); h != "" {
 				host = h
 			}
 		}
-		t.logger().Debug("redirect leaves the origin: the token is not carried", "host", host)
+		message := "redirect leaves the origin: the token is not carried"
+		if token != "" {
+			message = "redirect returns to the origin: token restored"
+		}
+		t.logger().Debug(message, "host", host)
 	}
 	if t.wire.on() {
 		status := 0

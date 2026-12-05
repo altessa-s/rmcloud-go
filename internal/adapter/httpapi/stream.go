@@ -89,7 +89,7 @@ const minGrowth = 32 << 10
 // Content-Length, capped at the ceiling, sizes it up front so a body that
 // arrives as announced is never copied while growing.
 func readLimited(src io.Reader, limit, sizeHint int64) ([]byte, error) {
-	initial := int64(minRead)
+	initial := min(int64(minRead), limit+1)
 	if sizeHint >= 0 {
 		// One byte past the hint lets the closing EOF arrive without a grow.
 		initial = min(sizeHint, limit) + 1
@@ -112,17 +112,18 @@ func readLimited(src io.Reader, limit, sizeHint int64) ([]byte, error) {
 			dst = dst[:room]
 		}
 		nr, er := src.Read(dst)
+		if int64(nr) > limit-int64(len(buf)) {
+			return nil, errTooBig
+		}
 		if full && nr > 0 {
 			// Exactly double: append's growth overshoots, and a body that
 			// is a power of two then needs one more doubling for its EOF.
-			grown := make([]byte, len(buf)+nr, max(cap(buf)+cap(buf), minGrowth))
+			capacity := min(int64(max(cap(buf)+cap(buf), minGrowth)), limit+1)
+			grown := make([]byte, len(buf)+nr, capacity)
 			copy(grown[copy(grown, buf):], probe[:nr])
 			buf = grown
 		} else {
 			buf = buf[:len(buf)+nr]
-		}
-		if int64(len(buf)) > limit {
-			return nil, errTooBig
 		}
 		if er != nil {
 			if errors.Is(er, io.EOF) {

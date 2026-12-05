@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -354,4 +355,42 @@ func mustURL(t *testing.T, raw string) url.URL {
 		t.Fatal(err)
 	}
 	return *u
+}
+
+func TestCloseReleasesIdleNotificationConnection(t *testing.T) {
+	t.Parallel()
+	closed := make(chan struct{})
+	markClosed := sync.OnceFunc(func() { close(closed) })
+	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			markClosed()
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	u := mustURL(t, srv.URL)
+	signals := make(chan port.Signal, 1)
+	parts := wiring.Build(wiring.Config{
+		Secrets: signedIn(t), Endpoints: domain.Endpoints{AuthHost: u, SyncHost: u},
+		OnSignal: func(sig port.Signal) {
+			// A retry can report another drop before the stream stops.
+			select {
+			case signals <- sig:
+			default:
+			}
+		},
+	})
+	parts.Stream.Start(t.Context())
+	t.Cleanup(parts.Stream.Stop)
+	if got := waitSignal(t, signals); got.Kind != port.SignalDropped {
+		t.Fatalf("unexpected signal %v", got.Kind)
+	}
+	parts.Stream.Stop()
+	parts.Transport.CloseIdleConnections()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("idle HTTP connection from refused socket upgrade survived Close")
+	}
 }

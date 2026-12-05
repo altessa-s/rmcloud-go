@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/altessa-s/go-atlas-core/time/clock"
+	"github.com/altessa-s/go-atlas-core/types/redacted"
 
 	"github.com/altessa-s/rmcloud-go/internal/domain"
 	"github.com/altessa-s/rmcloud-go/internal/port"
@@ -163,5 +164,84 @@ func TestPlanWithoutRegistration(t *testing.T) {
 	plan, err := h.p.Plan(t.Context())
 	if plan != nil || !errors.Is(err, domain.ErrNotRegistered) {
 		t.Fatalf("plan = %v err = %v", plan, err)
+	}
+}
+
+func TestFailedUserTokenRemovalCannotRestoreOldAccount(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"forget", "forget with ID failure", "register"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			old := freshToken(t, "previous")
+			store := brokenStore{
+				SecretStore: porttest.NewSecrets(map[domain.SecretName]string{
+					domain.SecretDeviceToken: "previous-device",
+					domain.SecretUserToken:   old,
+				}),
+				failForget: map[domain.SecretName]bool{domain.SecretUserToken: true},
+			}
+			trip := &porttest.Transport{}
+			p := open(store, trip, nowClock())
+			got, err := p.UserToken(t.Context())
+			if err != nil || got.Expose() != old {
+				t.Fatalf("loading old user token: %v", err)
+			}
+
+			if action == "register" {
+				replacement := freshToken(t, "replacement")
+				trip.Enqueue(porttest.Reply{Body: []byte("new-device")}, porttest.Reply{Body: []byte(replacement)})
+				must(t, p.RegisterDevice(t.Context(), "abcdefgh"))
+				got, err = p.UserToken(t.Context())
+				if err != nil || got.Expose() != replacement {
+					t.Fatalf("registration did not replace the old user token: %v", err)
+				}
+				return
+			}
+
+			if action == "forget with ID failure" {
+				store.failForget[domain.SecretDeviceID] = true
+				if err := p.ForgetDevice(t.Context()); !errors.Is(err, errStore) {
+					t.Fatalf("forget returned %v", err)
+				}
+			} else {
+				must(t, p.ForgetDevice(t.Context()))
+			}
+			got, err = p.UserToken(t.Context())
+			if got != "" || !errors.Is(err, domain.ErrNotRegistered) {
+				t.Fatalf("user token survived device removal: %v", err)
+			}
+		})
+	}
+}
+
+func TestStoreSnapshotCannotOutliveUserTokenReplacement(t *testing.T) {
+	t.Parallel()
+	prior := freshToken(t, "prior")
+	next := freshToken(t, "next")
+	final := freshToken(t, "final")
+	store := porttest.NewSecrets(map[domain.SecretName]string{
+		domain.SecretDeviceToken: "device",
+		domain.SecretUserToken:   prior,
+	})
+	trip := &porttest.Transport{}
+	trip.Enqueue(porttest.Reply{Body: []byte(next)}, porttest.Reply{Body: []byte(final)})
+
+	var p *Provider
+	read := false
+	p = open(snapshotStore{store, func() {
+		if read {
+			return
+		}
+		read = true
+
+		// Replace and reject the token while the outer read still holds prior.
+		p.InvalidateUserToken(redacted.RedactedString(prior))
+		mustUserToken(t, p, next)
+		p.InvalidateUserToken(redacted.RedactedString(next))
+	}}, trip, nowClock())
+
+	mustUserToken(t, p, final)
+	if !read {
+		t.Fatal("user-token store read did not run the replacement hook")
 	}
 }

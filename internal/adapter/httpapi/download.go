@@ -81,20 +81,24 @@ func (t *Transport) Download(ctx context.Context, req port.Request) (port.Respon
 		return port.Response{}, domain.OversizedResponse(n, limit)
 	}
 	if err != nil {
-		return t.fail(ctx, method, snap, err)
+		return port.Response{}, t.failure(ctx, method, snap, err)
+	}
+	// A canceled reader can end at EOF. Only publish a completed transfer.
+	if err := ctx.Err(); err != nil {
+		return port.Response{}, t.failure(ctx, method, snap, err)
 	}
 	if err := f.Close(); err != nil {
-		return t.fail(ctx, method, snap, err)
+		return port.Response{}, t.failure(ctx, method, snap, err)
 	}
 	if final != "" {
 		if err := os.Rename(name, final); err != nil {
-			return t.fail(ctx, method, snap, err)
+			return port.Response{}, t.failure(ctx, method, snap, err)
 		}
 		name = final
 	}
 	keep = true
 	finalURL, finalMethod := finalHop(resp, snap, method)
-	t.wire.received(resp.StatusCode, finalMethod, finalURL, resp.Header, nil, true, n)
+	t.wire.received(resp.StatusCode, finalMethod, finalURL, snap, resp.Header, nil, true, n)
 	return port.Response{
 		Status: resp.StatusCode,
 		Header: cloneHeader(resp.Header),

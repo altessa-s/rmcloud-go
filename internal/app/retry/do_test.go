@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -206,5 +207,22 @@ func TestRunnerIsReusable(t *testing.T) {
 		if err != nil || got != i || calls != 2 {
 			t.Fatalf("run %d: %d %v after %d calls", i, got, err, calls)
 		}
+	}
+}
+
+func TestMinimumAttemptCountRunsOnce(t *testing.T) {
+	t.Parallel()
+	p := Default()
+	p.MaxAttempts = math.MinInt
+	calls := 0
+	_, err := Run(t.Context(), p.On(porttest.NewClock()), func(context.Context) (int, error) {
+		calls++
+		if calls == 1 {
+			return 0, domain.HTTP(503, "/")
+		}
+		return 1, nil
+	})
+	if err == nil || calls != 1 {
+		t.Fatalf("got %d calls, error %v", calls, err)
 	}
 }

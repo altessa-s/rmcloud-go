@@ -1083,3 +1083,37 @@ func TestTransportTLS(t *testing.T) {
 		t.Fatal("Pooled dropped the roots")
 	}
 }
+
+// Some bodies indicate a closed connection with EOF even when cancellation closed it.
+type cancelAtEOF struct{ cancel context.CancelFunc }
+
+func (r cancelAtEOF) Read([]byte) (int, error) {
+	r.cancel()
+	return 0, io.EOF
+}
+
+func (cancelAtEOF) Close() error { return nil }
+
+func TestCanceledBodyEOF(t *testing.T) {
+	t.Parallel()
+	for _, file := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		tr := testTransport(nil, WithRoundTripper(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp := httpResp(r, http.StatusOK, nil, "")
+			resp.Body = cancelAtEOF{cancel}
+			return resp, nil
+		})))
+		dir := t.TempDir()
+		send := tr.RoundTrip
+		if file {
+			send = tr.Download
+		}
+
+		resp, err := send(ctx, port.Request{URL: mustURL(t, "https://example.test/blob"), Dest: dir})
+		cancel()
+		if !errors.Is(err, context.Canceled) || !zeroResponse(resp) {
+			t.Errorf("file=%t: got %+v, %v", file, resp, err)
+		}
+		dirEmpty(t, dir)
+	}
+}

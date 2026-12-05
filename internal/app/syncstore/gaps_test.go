@@ -178,3 +178,40 @@ func TestMissingFilesTokenFailureIsReturned(t *testing.T) {
 		t.Fatalf("calls %d", len(r.trip.Calls()))
 	}
 }
+
+type undeletableDownload struct {
+	port.Files
+	t *testing.T
+}
+
+func (d undeletableDownload) Remove(path string) error {
+	d.t.Cleanup(func() { must(d.t, os.Remove(path)) })
+	return &os.PathError{Op: "remove", Path: path, Err: os.ErrPermission}
+}
+
+func TestDownloadReportsCleanupFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   domain.Kind
+	}{
+		{"bad digest", 200, domain.KindHashMismatch},
+		{"refreshable status", 401, domain.KindUnauthorized},
+		{"retryable status", 503, domain.KindHTTP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, nil)
+			r.client.files = undeletableDownload{r.client.files, t}
+			r.trip.Enqueue(porttest.Reply{Status: tc.status, Body: []byte("fixture")})
+			path, err := r.client.BlobFile(t.Context(), "ab", "doc", 0, nil)
+			if path != "" || !errors.Is(err, os.ErrPermission) || !domain.IsKind(err, tc.want) {
+				t.Fatalf("got path %q, error %v", path, err)
+			}
+			if len(r.trip.Calls()) != 1 || len(r.sleeper.Delays()) != 0 {
+				t.Fatal("a local cleanup failure retried the download")
+			}
+		})
+	}
+}

@@ -10,6 +10,15 @@ import (
 	"testing"
 )
 
+func splitNewlines(text string) []string {
+	lines := newIndexLines(text)
+	var out []string
+	for line, ok := lines.next(); ok; line, ok = lines.next() {
+		out = append(out, line)
+	}
+	return out
+}
+
 // splitNewlinesRunes is the rune-by-rune definition splitNewlines must keep
 // matching: LF, CR, VT, FF, NEL, LS, and PS, CR LF as one break, invalid bytes
 // read as U+FFFD.

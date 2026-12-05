@@ -45,6 +45,9 @@ func NewDiscovery(rt http.RoundTripper, opts ...Option) *Discovery {
 	return &Discovery{client: client.New(base...)}
 }
 
+// CloseIdleConnections releases the discovery client's idle HTTP connections.
+func (d *Discovery) CloseIdleConnections() { d.client.CloseIdleConnections() }
+
 // RoundTrip performs the GET. Only Method and URL are read from req.
 func (d *Discovery) RoundTrip(ctx context.Context, req port.Request) (port.Response, error) {
 	method := req.Method
@@ -62,6 +65,10 @@ func (d *Discovery) RoundTrip(ctx context.Context, req port.Request) (port.Respo
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, domain.DiscoveryLimit+1))
+	// A body closed by cancellation can report EOF after a partial host list.
+	if callerErr := ctx.Err(); callerErr != nil {
+		return port.Response{}, callerErr
+	}
 	if err != nil {
 		return port.Response{}, classify(ctx, err)
 	}

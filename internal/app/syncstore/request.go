@@ -92,12 +92,20 @@ func (c *Client) send(ctx context.Context, token redacted.RedactedString, u url.
 }
 
 func (c *Client) download(ctx context.Context, u url.URL, name string, expecting int64, progress domain.Progress) (string, error) {
-	return c.withReauth(ctx, func(ctx context.Context, token redacted.RedactedString) (string, error) {
+	path, err := c.withReauth(ctx, func(ctx context.Context, token redacted.RedactedString) (string, error) {
 		return c.attempt(ctx, u, func(ctx context.Context) (string, error) {
 			return c.downloadOnce(ctx, token, u, name, expecting, progress)
 		})
 	})
+	if failed, ok := errors.AsType[*discardFailure](err); ok {
+		return "", failed.error
+	}
+	return path, err
 }
+
+// A failed local delete must stop both retries and token refresh. Expose its
+// two causes to the caller after the request has left those loops.
+type discardFailure struct{ error }
 
 func (c *Client) downloadOnce(
 	ctx context.Context, token redacted.RedactedString, u url.URL, name string, expecting int64, progress domain.Progress,
@@ -118,14 +126,13 @@ func (c *Client) downloadOnce(
 	if domain.IsSuccess(resp.Status) {
 		return resp.File, nil
 	}
-	body := c.refusalBody(resp)
+	refusal := statusError(resp.Status, u, resp.Header.Get("Retry-After"), c.refusalBody(resp))
 	if resp.File != "" {
-		_ = c.files.Remove(resp.File)
+		if err := c.files.Remove(resp.File); err != nil {
+			return "", &discardFailure{errors.Join(refusal, err)}
+		}
 	}
-	if err := statusError(resp.Status, u, resp.Header.Get("Retry-After"), body); err != nil {
-		return "", err
-	}
-	return "", domain.HTTP(resp.Status, u.Path)
+	return "", refusal
 }
 
 // refusalBody is the start of a refused download, for the error detail.

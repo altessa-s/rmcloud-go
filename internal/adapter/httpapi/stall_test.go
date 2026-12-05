@@ -26,10 +26,11 @@ import (
 // last it ends, or with stall says nothing more until its request is
 // canceled, as a connection whose peer went silent does.
 type slowBody struct {
-	ctx    context.Context
-	chunks int
-	gap    time.Duration
-	stall  bool
+	ctx         context.Context
+	chunks      int
+	gap         time.Duration
+	stall       bool
+	eofOnCancel bool
 }
 
 func (b *slowBody) Read(p []byte) (int, error) {
@@ -38,6 +39,9 @@ func (b *slowBody) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		<-b.ctx.Done()
+		if b.eofOnCancel {
+			return 0, io.EOF
+		}
 		return 0, b.ctx.Err()
 	}
 	select {
@@ -181,6 +185,39 @@ func TestStalledMemoryBodyTimesOut(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestIdleTimeoutWinsOverEOF(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		tr := testTransport(nil, WithRoundTripper(slowHost(slowBody{stall: true, eofOnCancel: true})))
+		_, err := tr.RoundTrip(t.Context(), port.Request{URL: mustURL(t, "https://host.example/x")})
+		mustStallTimeout(t, err)
+	})
+}
+
+// Advancing the bubble clock here models preemption after the last read.
+type delayedErrContext struct{ context.Context }
+
+func (c delayedErrContext) Err() error {
+	time.Sleep(2 * defaultIdleReadTimeout)
+	return c.Context.Err()
+}
+
+func TestIdleTimeoutStopsAtBodyCompletion(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		tr := testTransport(nil)
+		ctx := delayedErrContext{t.Context()}
+		_, stall := context.WithCancelCause(ctx)
+		defer stall(nil)
+		resp := httpResp(nil, http.StatusOK, nil, "complete")
+
+		got, err := tr.readMemory(ctx, resp, nil, http.MethodGet, stall)
+		if err != nil || string(got.Body) != "complete" {
+			t.Fatalf("body = %q, err = %v", got.Body, err)
+		}
+	})
 }
 
 func TestSlowButLiveMemoryBodyIsNotCut(t *testing.T) {

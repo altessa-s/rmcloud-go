@@ -301,8 +301,8 @@ func TestIntegration_CallerWinsOverEveryBound(t *testing.T) {
 			tr := stallTransport(t, srv)
 
 			for _, path := range []string{"/headers", "/body"} {
-				ctx, cancel := context.WithTimeout(t.Context(), callers)
 				start := time.Now()
+				ctx, cancel := context.WithDeadline(t.Context(), start.Add(callers))
 				_, err := tr.RoundTrip(ctx, port.Request{Method: http.MethodGet, URL: itURL(t, srv.URL, path)})
 				cancel()
 				if !errors.Is(err, context.DeadlineExceeded) {

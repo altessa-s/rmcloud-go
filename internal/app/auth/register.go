@@ -91,10 +91,8 @@ func (p *Provider) RegisterDevice(ctx context.Context, code string) error {
 	}
 	// The previous account's user token, if the store still has one.
 	// Failure is the store's business: the registration itself landed.
-	_ = p.secrets.Forget(context.WithoutCancel(ctx), domain.SecretUserToken)
-	p.mu.Lock()
-	p.forgetUserLocked()
-	p.mu.Unlock()
+	forgetErr := p.secrets.Forget(saveCtx, domain.SecretUserToken)
+	p.finishSession(forgetErr == nil)
 	p.logger().Info("device registered")
 	return nil
 }
@@ -138,12 +136,12 @@ func (p *Provider) ForgetDevice(ctx context.Context) error {
 		return err
 	}
 	if err := p.secrets.Forget(ctx, domain.SecretDeviceID); err != nil {
+		// The device token is already gone even though the ID remains.
+		p.finishSession(false)
 		return err
 	}
-	_ = p.secrets.Forget(ctx, domain.SecretUserToken)
-	p.mu.Lock()
-	p.forgetUserLocked()
-	p.mu.Unlock()
+	err := p.secrets.Forget(ctx, domain.SecretUserToken)
+	p.finishSession(err == nil)
 	return nil
 }
 

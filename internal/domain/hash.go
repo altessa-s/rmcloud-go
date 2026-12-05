@@ -77,8 +77,11 @@ func DigestReader(ctx context.Context, r io.Reader) (Digest, error) {
 // else that is not hex is a malformed index.
 func NodeHash(entries []Entry) (string, error) {
 	h := sha256.New()
+	// Reuse the decode buffer across children, including nonstandard hash lengths.
+	var raw []byte
 	for _, entry := range orderedEntries(entries) {
-		raw, err := hex.DecodeString(entry.Hash)
+		var err error
+		raw, err = hex.AppendDecode(raw[:0], []byte(entry.Hash))
 		if err != nil {
 			return "", MalformedIndex(entry.Line(), "hash is not hex")
 		}

@@ -87,9 +87,9 @@ func New(store SecretStore, opts ...Option) (*Client, error) {
 	// A nil option is skipped; the generated newOptions would call it.
 	cfg := newOptions(slices.DeleteFunc(slices.Clone(opts), func(o Option) bool { return o == nil })...)
 
-	ua := wiring.DefaultUserAgent()
-	if cfg.userAgentSet {
-		ua = cfg.userAgent
+	ua := cfg.userAgent
+	if !cfg.userAgentSet {
+		ua = wiring.DefaultUserAgent()
 	}
 	c := &Client{}
 	parts := wiring.Build(wiring.Config{

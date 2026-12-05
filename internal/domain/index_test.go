@@ -274,3 +274,22 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestDecodeUppercaseIndexAddresses(t *testing.T) {
+	t.Parallel()
+	body := []byte("3\n")
+	for by, hash := range map[Addressing]string{ByNodeHash: BlobHash(nil), ByFileHash: BlobHash(body)} {
+		_, got, err := DecodeIndex(body, strings.ToUpper(hash))
+		if err != nil || got != by {
+			t.Errorf("addressing = %v, %v, want %v", got, err, by)
+		}
+	}
+}
+
+func TestParseBlankLinesDoNotReserveEntries(t *testing.T) {
+	t.Parallel()
+	ix, err := Parse("3\nabc:0:doc:0:1\n" + strings.Repeat("\n", 128))
+	if err != nil || len(ix.Entries) != 1 || cap(ix.Entries) > 4 {
+		t.Fatalf("one record and blank lines gave length %d, capacity %d, error %v", len(ix.Entries), cap(ix.Entries), err)
+	}
+}

@@ -77,7 +77,7 @@ func hostOverride(name, value string) (url.URL, bool, error) {
 		return url.URL{}, false, nil
 	}
 	parsed, err := url.Parse(value)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+	if err != nil || parsed.Scheme == "" || parsed.Hostname() == "" {
 		return url.URL{}, false, fmt.Errorf("rmcloud: ignoring %s: not a URL", name)
 	}
 	scheme := strings.ToLower(parsed.Scheme)

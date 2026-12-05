@@ -40,6 +40,7 @@ type Resolver struct {
 	region      string
 	haveAttempt bool
 	attemptAt   time.Time
+	attemptURL  url.URL
 	attempt     *discovered
 	// discovery shares one discovery call among the callers that miss the
 	// cache. It ends when every caller has left, and after discoveryTimeout.
