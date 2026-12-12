@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -455,5 +456,59 @@ func TestIntegration_DeadHTTP2ConnectionIsFoundByItsPing(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("a lost download left %d files", len(entries))
+	}
+}
+
+// A server that takes a large file slowly, for far longer than every bound,
+// still gets all of it: sending a body has no limit of its own, and the
+// wait for the answer starts only once the last byte is handed over.
+func TestIntegration_SlowUploadIsNotCut(t *testing.T) {
+	t.Parallel()
+	const (
+		bound = 200 * time.Millisecond
+		size  = 32 << 20
+		chunk = 1 << 20
+		gap   = 40 * time.Millisecond
+	)
+	path := filepath.Join(t.TempDir(), "big.pdf")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, proto := range stallProtocols {
+		t.Run(proto.name, func(t *testing.T) {
+			t.Parallel()
+			var got atomic.Int64
+			srv := stallServer(t, proto.major, func(w http.ResponseWriter, r *http.Request, _ <-chan struct{}) {
+				buf := make([]byte, chunk)
+				for {
+					time.Sleep(gap)
+					n, err := io.ReadFull(r.Body, buf)
+					got.Add(int64(n))
+					if err != nil {
+						break
+					}
+				}
+				w.WriteHeader(http.StatusOK)
+			})
+			tr := stallTransport(t, srv,
+				httpapi.WithIdleReadTimeout(bound),
+				httpapi.WithResponseHeaderTimeout(bound),
+				httpapi.WithUploadResponseHeaderTimeout(bound),
+				httpapi.WithPingAfter(bound),
+				httpapi.WithPingTimeout(bound))
+
+			start := time.Now()
+			resp, err := tr.Upload(t.Context(), port.Request{Method: http.MethodPut, URL: itURL(t, srv.URL, "/upload"), File: path})
+			if err != nil || resp.Status != http.StatusOK {
+				t.Fatalf("status %d err %v", resp.Status, err)
+			}
+			if got.Load() != size {
+				t.Fatalf("the server got %d of %d bytes", got.Load(), size)
+			}
+			if took := time.Since(start); took < 4*bound {
+				t.Fatalf("the upload took %s, which does not outlast the bounds", took)
+			}
+		})
 	}
 }
