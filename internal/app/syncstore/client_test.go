@@ -795,6 +795,13 @@ func TestRootIndexOfAnEmptyRoot(t *testing.T) {
 		t.Fatalf("%+v %+v", root, index)
 	}
 	wantPaths(t, r.trip.Calls(), "/sync/v4/root")
+
+	// At a later generation an empty hash names nothing the library could be.
+	r = newRig(t, nil)
+	r.trip.Enqueue(porttest.Reply{Body: rootBody("", 4, "")})
+	if _, _, err := r.client.RootIndex(t.Context()); !domain.IsKind(err, domain.KindMissingHash) {
+		t.Fatalf("an empty hash at generation 4: %v", err)
+	}
 }
 
 func TestDefaultSendsNoUserAgent(t *testing.T) {

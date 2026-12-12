@@ -126,7 +126,10 @@ func (c *Client) Index(ctx context.Context, hash, name string) (Index, error) {
 	return c.sync.Index(ctx, hash, name)
 }
 
-// RootIndex reads the root and the root index named by that root.
+// RootIndex reads the root and the root index named by that root. A root
+// with an empty hash at generation 0, as rmfakecloud answers for an account
+// that has never synced, has an empty index; an empty hash at a later
+// generation is a [MissingHashError].
 func (c *Client) RootIndex(ctx context.Context) (Root, Index, error) {
 	return c.sync.RootIndex(ctx)
 }
@@ -169,7 +172,10 @@ func (c *Client) MissingFiles(ctx context.Context, hashes []string) ([]string, e
 
 // PutRoot writes the root pointer and returns the generation the service
 // stored. A 409 or 412 is a [RootConflictError] and is not retried. The caller
-// re-reads; this client does not merge the document.
+// re-reads; this client does not merge the document. A write is never sent
+// twice: when it left and its answer was lost, the root is read back, and a
+// root that holds hash at a generation past the one sent is taken as the
+// write having landed. That shows the root's state, not who wrote it.
 func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, opts ...RootWrite) (int64, error) {
 	var broadcast bool
 	for _, opt := range opts {

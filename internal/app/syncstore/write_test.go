@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/altessa-s/go-atlas-core/types/redacted"
+
 	"github.com/altessa-s/rmcloud-go/internal/adapter/fs"
 	"github.com/altessa-s/rmcloud-go/internal/app/retry"
 	"github.com/altessa-s/rmcloud-go/internal/domain"
@@ -355,7 +357,10 @@ func TestPutRootWithALostAnswerReadsTheRootBack(t *testing.T) {
 	t.Parallel()
 	cases := map[string]porttest.Reply{
 		"dropped":   {Err: errors.New("connection reset")},
-		"transport": {Err: domain.Transport(domain.ReasonCannotFindHost)},
+		"timed out": {Err: domain.Transport(domain.ReasonTimedOut)},
+		"lost":      {Err: domain.Transport(domain.ReasonNetworkConnectionLost)},
+		"tls":       {Err: domain.Transport(domain.ReasonSecureConnectionFailed)},
+		"offline":   {Err: domain.Transport(domain.ReasonNotConnectedToInternet)},
 		"not root":  {Body: []byte("<html>")},
 		"502":       {Status: http.StatusBadGateway},
 		"504":       {Status: http.StatusGatewayTimeout},
@@ -390,6 +395,61 @@ func TestPutRootDoesNotReadBackWhatTheServiceAnswered(t *testing.T) {
 				t.Fatalf("%d: read the root back", status)
 			}
 		}
+	}
+}
+
+// failOnceTokens cannot give the first token it is asked for, and gives
+// every later one.
+type failOnceTokens struct{ asked int }
+
+func (f *failOnceTokens) UserToken(context.Context) (redacted.RedactedString, error) {
+	f.asked++
+	if f.asked == 1 {
+		return "", errors.New("rmcloud: no token yet")
+	}
+	return "user-1", nil
+}
+
+func (*failOnceTokens) InvalidateUserToken(redacted.RedactedString) {}
+
+// The root read back must show the write: the hash at a generation past the
+// one sent. The same hash at the sent generation or an older one is what
+// was there before, and the error stands.
+func TestPutRootReadBackNeedsANewerGeneration(t *testing.T) {
+	t.Parallel()
+	for _, seen := range []int64{5, 6} {
+		boom := errors.New("connection reset")
+		r := newRig(t, nil)
+		r.trip.Enqueue(porttest.Reply{Err: boom}, porttest.Reply{Body: rootBody("aa", seen, "")})
+		if _, err := r.client.PutRoot(t.Context(), "aa", 6, true); !errors.Is(err, boom) {
+			t.Fatalf("generation %d: %v", seen, err)
+		}
+	}
+}
+
+// A write that never left is not read back: a host that is not there, or a
+// token that could not be had.
+func TestPutRootDoesNotReadBackWhatNeverLeft(t *testing.T) {
+	t.Parallel()
+	cannot := domain.Transport(domain.ReasonCannotFindHost)
+	r := newRig(t, nil)
+	r.trip.Enqueue(porttest.Reply{Err: cannot}, porttest.Reply{Body: rootBody("aa", 7, "")})
+	if _, err := r.client.PutRoot(t.Context(), "aa", 6, true); !errors.Is(err, cannot) {
+		t.Fatal(err)
+	}
+	for _, call := range r.trip.Calls() {
+		if call.Method == http.MethodGet {
+			t.Fatal("read the root back after a host not found")
+		}
+	}
+
+	r = newRig(t, &failOnceTokens{})
+	r.trip.Enqueue(porttest.Reply{Body: rootBody("aa", 7, "")})
+	if _, err := r.client.PutRoot(t.Context(), "aa", 6, true); err == nil {
+		t.Fatal("a write with no token succeeded")
+	}
+	if len(puts(r.trip.Calls())) != 0 || len(r.trip.Calls()) != 0 {
+		t.Fatalf("%d calls without a token", len(r.trip.Calls()))
 	}
 }
 
