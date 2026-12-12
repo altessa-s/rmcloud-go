@@ -783,6 +783,20 @@ func TestRootIndexReadsTheNamedIndex(t *testing.T) {
 	}
 }
 
+// An account that has never synced answers 200 with an empty hash at
+// generation 0, as rmfakecloud does: no index is named, and none is read.
+func TestRootIndexOfAnEmptyRoot(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	r.trip.Enqueue(porttest.Reply{Body: rootBody("", 0, "")})
+	root, index, err := r.client.RootIndex(t.Context())
+	must(t, err)
+	if root.Hash != "" || root.Generation != 0 || len(index.Entries) != 0 {
+		t.Fatalf("%+v %+v", root, index)
+	}
+	wantPaths(t, r.trip.Calls(), "/sync/v4/root")
+}
+
 func TestDefaultSendsNoUserAgent(t *testing.T) {
 	t.Parallel()
 	trip := &porttest.Transport{}

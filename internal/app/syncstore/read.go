@@ -120,11 +120,17 @@ func (c *Client) Index(ctx context.Context, hash, name string) (domain.Index, er
 	return index, nil
 }
 
-// RootIndex reads the root pointer and the index that pointer names.
+// RootIndex reads the root pointer and the index that pointer names. A
+// root with an empty hash names no index, as rmfakecloud answers for an
+// account that has never synced: the index is empty and nothing more is
+// read.
 func (c *Client) RootIndex(ctx context.Context) (domain.Root, domain.Index, error) {
 	root, err := c.Root(ctx)
 	if err != nil {
 		return domain.Root{}, domain.Index{}, err
+	}
+	if root.Hash == "" {
+		return root, domain.Index{}, nil
 	}
 	index, err := c.Index(ctx, root.Hash, domain.RootIndexName)
 	if err != nil {
