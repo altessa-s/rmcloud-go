@@ -79,6 +79,8 @@ const (
 	StatusConflict           = 409
 	StatusPreconditionFailed = 412
 	StatusTooManyRequests    = 429
+	StatusBadGateway         = 502
+	StatusGatewayTimeout     = 504
 )
 
 // The HTTP methods this protocol uses.

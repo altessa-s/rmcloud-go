@@ -7,6 +7,7 @@ package syncstore
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"net/url"
 
 	"github.com/altessa-s/go-atlas-core/types/redacted"
@@ -98,9 +99,11 @@ func (c *Client) putBlob(
 // PutRoot writes the root pointer on the v3 path. The generation in the
 // answer is the service's, not the one the caller sent. 409 and 412 are a
 // conflict and are not retried. A rate limit is retried and nothing else
-// is: a write that may have landed is not repeated blind. A dropped
-// connection is returned as it arrived. Each attempt carries its own
-// unauthorized refresh.
+// is: a write that may have landed is not repeated blind. When the answer
+// is lost, a dropped connection or a body that is not a root, the root is
+// read back: if it holds hash, the write landed and its generation is the
+// answer; otherwise the error is returned as it arrived. Each attempt
+// carries its own unauthorized refresh.
 func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, broadcast bool) (int64, error) {
 	u := c.hosts.Endpoints(ctx).RootWrite()
 	body, err := json.Marshal(rootUpdate{
@@ -111,9 +114,28 @@ func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, bro
 	if err != nil {
 		return 0, err
 	}
-	return retry.Run(ctx, c.rootRetries, func(ctx context.Context) (int64, error) {
+	written, err := retry.Run(ctx, c.rootRetries, func(ctx context.Context) (int64, error) {
 		return c.putRootOnce(ctx, u, body)
 	})
+	if err != nil && answerLost(err) && ctx.Err() == nil {
+		if root, readErr := c.Root(ctx); readErr == nil && root.Hash == hash {
+			return root.Generation, nil
+		}
+	}
+	return written, err
+}
+
+// answerLost reports a root write whose answer never came or could not be
+// read, so the service may have taken it: an error of the network, or one
+// with no protocol kind, a body that is not a root, or a gateway's 502 or
+// 504, which a proxy in front of the service sends when the service did not
+// answer it. Any other status the service sent says what it did.
+func answerLost(err error) bool {
+	if rejected, ok := errors.AsType[*domain.WriteRejectedError](err); ok {
+		return rejected.Status == domain.StatusBadGateway || rejected.Status == domain.StatusGatewayTimeout
+	}
+	kind, ok := domain.KindOf(err)
+	return !ok || kind == domain.KindTransport || kind == domain.KindMalformedResponse
 }
 
 func (c *Client) putRootOnce(ctx context.Context, u url.URL, body []byte) (int64, error) {

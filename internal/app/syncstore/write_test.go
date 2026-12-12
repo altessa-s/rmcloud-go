@@ -6,6 +6,7 @@ package syncstore
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/altessa-s/rmcloud-go/internal/adapter/fs"
 	"github.com/altessa-s/rmcloud-go/internal/app/retry"
 	"github.com/altessa-s/rmcloud-go/internal/domain"
 	"github.com/altessa-s/rmcloud-go/internal/port"
@@ -335,6 +337,8 @@ func TestPutRootReturnsARawTransportError(t *testing.T) {
 	boom := errors.New("connection reset")
 	r := newRig(t, nil)
 	r.trip.Enqueue(porttest.Reply{Err: boom})
+	// The root read back holds another hash: the write did not land.
+	r.trip.Enqueue(porttest.Reply{Body: rootBody("bb", 1, "")})
 	_, err := r.client.PutRoot(t.Context(), "aa", 1, true)
 	if _, ok := domain.KindOf(err); ok {
 		t.Fatal(err)
@@ -342,8 +346,84 @@ func TestPutRootReturnsARawTransportError(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
-	if len(r.trip.Calls()) != 1 || r.hosts.failed != 0 {
-		t.Fatalf("calls %d failed %d", len(r.trip.Calls()), r.hosts.failed)
+	if len(puts(r.trip.Calls())) != 1 || r.hosts.failed != 0 {
+		t.Fatalf("puts %d failed %d", len(puts(r.trip.Calls())), r.hosts.failed)
+	}
+}
+
+func TestPutRootWithALostAnswerReadsTheRootBack(t *testing.T) {
+	t.Parallel()
+	cases := map[string]porttest.Reply{
+		"dropped":   {Err: errors.New("connection reset")},
+		"transport": {Err: domain.Transport(domain.ReasonCannotFindHost)},
+		"not root":  {Body: []byte("<html>")},
+		"502":       {Status: http.StatusBadGateway},
+		"504":       {Status: http.StatusGatewayTimeout},
+	}
+	for name, lost := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, nil)
+			r.trip.Enqueue(lost, porttest.Reply{Body: rootBody("aa", 7, "")})
+			gen, err := r.client.PutRoot(t.Context(), "aa", 6, true)
+			must(t, err)
+			if gen != 7 {
+				t.Fatal(gen)
+			}
+			if len(puts(r.trip.Calls())) != 1 {
+				t.Fatal("the write was repeated")
+			}
+		})
+	}
+}
+
+func TestPutRootDoesNotReadBackWhatTheServiceAnswered(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{409, 400, 500} {
+		r := newRig(t, nil)
+		r.trip.Enqueue(porttest.Reply{Status: status}, porttest.Reply{Body: rootBody("aa", 7, "")})
+		if _, err := r.client.PutRoot(t.Context(), "aa", 6, true); err == nil {
+			t.Fatalf("%d: no error", status)
+		}
+		for _, call := range r.trip.Calls() {
+			if call.Method == http.MethodGet {
+				t.Fatalf("%d: read the root back", status)
+			}
+		}
+	}
+}
+
+// cancelOnPut is a transport whose root write is cancelled in flight: the
+// caller gives up while the PUT is out, and the connection drops. It counts
+// the reads that follow.
+type cancelOnPut struct {
+	*porttest.Transport
+	cancel context.CancelFunc
+	reads  int
+}
+
+func (c *cancelOnPut) RoundTrip(ctx context.Context, req port.Request) (port.Response, error) {
+	if req.Method == http.MethodPut {
+		c.cancel()
+		return port.Response{}, errors.New("connection reset")
+	}
+	c.reads++
+	return c.Transport.RoundTrip(ctx, req)
+}
+
+func TestPutRootDoesNotReadBackAfterCancel(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	trip := &cancelOnPut{Transport: &porttest.Transport{}, cancel: cancel}
+	trip.Enqueue(porttest.Reply{Body: rootBody("aa", 7, "")})
+	client := New(&fixedTokens{token: "user-1"}, trip, fs.Files{}, porttest.NewClock(),
+		WithPolicy(fastPolicy), WithHosts(&countHosts{endpoints: domain.Production()}))
+	if _, err := client.PutRoot(ctx, "aa", 6, true); err == nil {
+		t.Fatal("no error")
+	}
+	if trip.reads != 0 {
+		t.Fatalf("read the root back %d times after the caller gave up", trip.reads)
 	}
 }
 
@@ -412,5 +492,22 @@ func TestEmptyContentTypeFollowsTheName(t *testing.T) {
 	goog, ok := headerOne(call.Header, domain.HeaderGoogHash)
 	if !ok || goog != domain.GoogHash(data) {
 		t.Fatalf("goog %q", goog)
+	}
+}
+
+// A store may take an object and answer 202 Accepted with no body: any 2xx
+// is a success, and the write is not repeated.
+func TestUploadAcceptsAnAcceptedAnswer(t *testing.T) {
+	t.Parallel()
+	for _, file := range []bool{false, true} {
+		data := []byte("payload")
+		hash, r, err := uploadOnce(t, file, data, "test.pdf", "", porttest.Reply{Status: http.StatusAccepted})
+		must(t, err)
+		if hash != domain.BlobHash(data) {
+			t.Fatal(hash)
+		}
+		if len(puts(r.trip.Calls())) != 1 {
+			t.Fatalf("file %t: %d writes", file, len(puts(r.trip.Calls())))
+		}
 	}
 }
