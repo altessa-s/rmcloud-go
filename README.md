@@ -14,7 +14,7 @@ library in Finder.
 ## Requirements
 
 Go 1.27 or newer: the module uses generic methods, `encoding/json/v2`, `testing/synctest` and the `uuid` package. `go.mod` and `devtools/go.mod`
-pin the `go1.27.3` toolchain; with the default `GOTOOLCHAIN=auto`, an older 1.27 fetches it on the first `go` command.
+pin the `go1.27.5` toolchain; with the default `GOTOOLCHAIN=auto`, an older 1.27 fetches it on the first `go` command.
 
 It is built on these altessa-s modules:
 
@@ -28,7 +28,7 @@ It is built on these altessa-s modules:
 ## Installing
 
 ```sh
-go get github.com/altessa-s/rmcloud-go@v1.0.3
+go get github.com/altessa-s/rmcloud-go@v1.0.4
 ```
 
 ```go

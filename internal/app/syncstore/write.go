@@ -7,6 +7,7 @@ package syncstore
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"net/url"
 
 	"github.com/altessa-s/go-atlas-core/types/redacted"
@@ -98,9 +99,12 @@ func (c *Client) putBlob(
 // PutRoot writes the root pointer on the v3 path. The generation in the
 // answer is the service's, not the one the caller sent. 409 and 412 are a
 // conflict and are not retried. A rate limit is retried and nothing else
-// is: a write that may have landed is not repeated blind. A dropped
-// connection is returned as it arrived. Each attempt carries its own
-// unauthorized refresh.
+// is: a write that may have landed is not repeated blind. When the write
+// left and its answer was lost, the root is read back: if it holds hash at
+// a generation past the one sent, the write landed and that generation is
+// the answer; otherwise the error is returned as it arrived. The read-back
+// sees the state of the root, not who wrote it. Each attempt carries its
+// own unauthorized refresh.
 func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, broadcast bool) (int64, error) {
 	u := c.hosts.Endpoints(ctx).RootWrite()
 	body, err := json.Marshal(rootUpdate{
@@ -111,9 +115,49 @@ func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, bro
 	if err != nil {
 		return 0, err
 	}
-	return retry.Run(ctx, c.rootRetries, func(ctx context.Context) (int64, error) {
+	written, err := retry.Run(ctx, c.rootRetries, func(ctx context.Context) (int64, error) {
 		return c.putRootOnce(ctx, u, body)
 	})
+	lost, ok := errors.AsType[*lostAnswerError](err)
+	if !ok {
+		return written, err
+	}
+	if ctx.Err() == nil {
+		if root, readErr := c.Root(ctx); readErr == nil && root.Hash == hash && root.Generation > generation {
+			return root.Generation, nil
+		}
+	}
+	return written, lost.err
+}
+
+// lostAnswerError is a root write that was sent and whose answer never came
+// or could not be read, so the service may have taken it: a connection
+// dropped or timed out after the request left, an error with no protocol
+// kind, a body that is not a root, or a gateway's 502 or 504, which a proxy
+// in front of the service sends when the service did not answer it.
+type lostAnswerError struct{ err error }
+
+func (e *lostAnswerError) Error() string { return e.err.Error() }
+
+func (e *lostAnswerError) Unwrap() error { return e.err }
+
+// mayHaveLeft reports a transport error that may have come after the
+// request left. A host not found, a connection refused, a circuit open or a
+// policy block all fail before anything is sent. A TLS failure or a network
+// that became unreachable may come on a connection already in use, after
+// the request was written, and so may have left.
+func mayHaveLeft(err error) bool {
+	if transport, ok := errors.AsType[*domain.TransportError](err); ok {
+		switch transport.Reason {
+		case domain.ReasonCannotFindHost, domain.ReasonCannotConnectToHost, domain.ReasonDNSLookupFailed,
+			domain.ReasonCircuitOpen, domain.ReasonBlocked:
+			return false
+		default:
+			return true
+		}
+	}
+	kind, ok := domain.KindOf(err)
+	return !ok || kind == domain.KindTransport
 }
 
 func (c *Client) putRootOnce(ctx context.Context, u url.URL, body []byte) (int64, error) {
@@ -124,17 +168,23 @@ func (c *Client) putRootOnce(ctx context.Context, u url.URL, body []byte) (int64
 		req.Body = body
 		resp, err := c.transport.RoundTrip(ctx, req)
 		if err != nil {
+			if mayHaveLeft(err) {
+				return 0, &lostAnswerError{err: err}
+			}
 			return 0, err
 		}
 		if resp.Status == domain.StatusConflict || resp.Status == domain.StatusPreconditionFailed {
 			return 0, domain.RootConflict(resp.Status)
+		}
+		if resp.Status == domain.StatusBadGateway || resp.Status == domain.StatusGatewayTimeout {
+			return 0, &lostAnswerError{err: checkWrite(domain.RootHashName, u, resp)}
 		}
 		if rejected := checkWrite(domain.RootHashName, u, resp); rejected != nil {
 			return 0, rejected
 		}
 		root, _, err := domain.ParseRoot(resp.Body)
 		if err != nil {
-			return 0, err
+			return 0, &lostAnswerError{err: err}
 		}
 		return root.Generation, nil
 	})
