@@ -16,6 +16,9 @@ import (
 type Option func(o *options)
 
 // WithDeviceDesc sets the deviceDesc option.
+//
+// deviceDesc is sent at registration. desktop-windows is the other label
+// this service accepts.
 func WithDeviceDesc(v string) Option {
 	return func(o *options) {
 		transformedValue := strings.TrimSpace(v)
@@ -27,6 +30,8 @@ func WithDeviceDesc(v string) Option {
 }
 
 // WithEndpoints sets the endpoints option.
+//
+// endpoints are the hosts the token calls go to.
 func WithEndpoints(v domain.Endpoints) Option {
 	return func(o *options) {
 		o.endpoints = v
@@ -34,6 +39,8 @@ func WithEndpoints(v domain.Endpoints) Option {
 }
 
 // WithExchangeTimeout sets the exchangeTimeout option.
+//
+// exchangeTimeout bounds one user-token exchange.
 func WithExchangeTimeout(v time.Duration) Option {
 	return func(o *options) {
 		if v <= 0 {
@@ -44,6 +51,8 @@ func WithExchangeTimeout(v time.Duration) Option {
 }
 
 // WithID sets the newID option.
+//
+// newID is the source of a new device id. The default is a random UUID.
 func WithID(v func() (string, error)) Option {
 	return func(o *options) {
 		if v == nil {
@@ -54,6 +63,9 @@ func WithID(v func() (string, error)) Option {
 }
 
 // WithLogger sets the log option.
+//
+// log receives the provider's records. The default is slog.Default as it
+// stands when the provider is built.
 func WithLogger(v *slog.Logger) Option {
 	return func(o *options) {
 		if v == nil {
@@ -64,6 +76,9 @@ func WithLogger(v *slog.Logger) Option {
 }
 
 // WithPolicy sets the policy option.
+//
+// policy is the retry policy. A zero policy is not substituted: a test
+// that wants no retries can ask for that on purpose.
 func WithPolicy(v retry.Policy) Option {
 	return func(o *options) {
 		o.policy = v

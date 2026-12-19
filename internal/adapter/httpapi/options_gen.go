@@ -16,6 +16,9 @@ import (
 type Option func(o *options)
 
 // WithIdleReadTimeout sets the idleReadTimeout option.
+//
+// idleReadTimeout is how long a body read into memory may go without a
+// byte arriving.
 func WithIdleReadTimeout(v time.Duration) Option {
 	return func(o *options) {
 		if v <= 0 {
@@ -26,6 +29,8 @@ func WithIdleReadTimeout(v time.Duration) Option {
 }
 
 // WithLevel sets the level option.
+//
+// level is the wire log. The default is off.
 func WithLevel(v Level) Option {
 	return func(o *options) {
 		o.level = v
@@ -33,6 +38,10 @@ func WithLevel(v Level) Option {
 }
 
 // WithLogger sets the log option.
+//
+// log receives the transport's own records and, unless wireWriter
+// replaces it, the wire log. The default is slog.Default as it stands
+// when the transport is built.
 func WithLogger(v *slog.Logger) Option {
 	return func(o *options) {
 		if v == nil {
@@ -43,6 +52,10 @@ func WithLogger(v *slog.Logger) Option {
 }
 
 // WithPingAfter sets the pingAfter option.
+//
+// pingAfter is how long an HTTP/2 connection may stay silent before it
+// is pinged, and pingTimeout how long the ping waits for its answer. A
+// host's round tripper keeps its own.
 func WithPingAfter(v time.Duration) Option {
 	return func(o *options) {
 		if v <= 0 {
@@ -63,6 +76,9 @@ func WithPingTimeout(v time.Duration) Option {
 }
 
 // WithResponseHeaderTimeout sets the responseHeaderTimeout option.
+//
+// responseHeaderTimeout is how long a request that has been written
+// waits for the response headers. A host's round tripper keeps its own.
 func WithResponseHeaderTimeout(v time.Duration) Option {
 	return func(o *options) {
 		if v <= 0 {
@@ -73,6 +89,10 @@ func WithResponseHeaderTimeout(v time.Duration) Option {
 }
 
 // WithRootCAs sets the roots option.
+//
+// roots is trusted instead of the system pool, for a server signed by
+// the host's own authority. A host's round tripper brings its own TLS
+// and ignores this.
 func WithRootCAs(v *x509.CertPool) Option {
 	return func(o *options) {
 		if v == nil {
@@ -83,6 +103,10 @@ func WithRootCAs(v *x509.CertPool) Option {
 }
 
 // WithRoundTripper sets the host option.
+//
+// host carries both clients' requests: the host's round tripper. The
+// SSRF guard is off with it: it cannot see its dials. Discovery does not
+// use it; it has its own client.
 func WithRoundTripper(v http.RoundTripper) Option {
 	return func(o *options) {
 		switch rv := reflect.ValueOf(v); rv.Kind() {
@@ -98,6 +122,10 @@ func WithRoundTripper(v http.RoundTripper) Option {
 }
 
 // WithoutSSRFProtection disables the open option.
+//
+// open lets the transport dial private and loopback addresses: a host
+// that runs its own server on its network configures its endpoints, and
+// the composition root turns the guard off for them.
 func WithoutSSRFProtection() Option {
 	return func(o *options) {
 		value := true
@@ -106,6 +134,8 @@ func WithoutSSRFProtection() Option {
 }
 
 // WithUploadResponseHeaderTimeout sets the uploadResponseHeaderTimeout option.
+//
+// uploadResponseHeaderTimeout is the same wait after a file upload.
 func WithUploadResponseHeaderTimeout(v time.Duration) Option {
 	return func(o *options) {
 		if v <= 0 {
@@ -116,6 +146,8 @@ func WithUploadResponseHeaderTimeout(v time.Duration) Option {
 }
 
 // WithWireWriter sets the wireWriter option.
+//
+// wireWriter receives the wire log. Absent uses the logger at debug.
 func WithWireWriter(v io.Writer) Option {
 	return func(o *options) {
 		switch rv := reflect.ValueOf(v); rv.Kind() {

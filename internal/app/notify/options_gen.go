@@ -12,6 +12,9 @@ import (
 type Option func(o *options)
 
 // WithLogger sets the log option.
+//
+// log receives the stream's records. The default is slog.Default as it
+// stands when the stream is built.
 func WithLogger(v *slog.Logger) Option {
 	return func(o *options) {
 		if v == nil {
@@ -22,6 +25,8 @@ func WithLogger(v *slog.Logger) Option {
 }
 
 // WithPingInterval sets the pingInterval option.
+//
+// pingInterval is how long the socket may stay silent before a ping.
 func WithPingInterval(v time.Duration) Option {
 	return func(o *options) {
 		if v <= 0 {
@@ -32,6 +37,10 @@ func WithPingInterval(v time.Duration) Option {
 }
 
 // WithPingTimeout sets the pingTimeout option.
+//
+// pingTimeout is how long a ping may wait for its pong. A socket that
+// does not answer in time is closed and dialed again: a connection that
+// died without a close never answers, and nothing else would notice.
 func WithPingTimeout(v time.Duration) Option {
 	return func(o *options) {
 		if v <= 0 {

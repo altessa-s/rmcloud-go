@@ -14,6 +14,10 @@ import (
 type Option func(o *options)
 
 // WithDiscovery sets the trip option.
+//
+// trip is the GET that reads the host list. It must send no token and no
+// User-Agent and must not follow redirects; httpapi.Discovery is that
+// transport. Absent leaves discovery off.
 func WithDiscovery(v port.RoundTripper) Option {
 	return func(o *options) {
 		switch rv := reflect.ValueOf(v); rv.Kind() {
@@ -29,6 +33,9 @@ func WithDiscovery(v port.RoundTripper) Option {
 }
 
 // WithLogger sets the log option.
+//
+// log receives the resolver's records. The default is slog.Default as
+// it stands when the resolver is built.
 func WithLogger(v *slog.Logger) Option {
 	return func(o *options) {
 		if v == nil {
@@ -39,6 +46,9 @@ func WithLogger(v *slog.Logger) Option {
 }
 
 // WithPinned enables the pinned option.
+//
+// pinned keeps the configured hosts: discovery is not called, and the
+// token source is not asked.
 func WithPinned() Option {
 	return func(o *options) {
 		value := true
@@ -47,6 +57,9 @@ func WithPinned() Option {
 }
 
 // WithTokens sets the tokens option.
+//
+// tokens supplies the user token whose tectonic claim names a region.
+// A pinned resolver drops it.
 func WithTokens(v TokenSource) Option {
 	return func(o *options) {
 		switch rv := reflect.ValueOf(v); rv.Kind() {
