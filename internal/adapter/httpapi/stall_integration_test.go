@@ -462,11 +462,14 @@ func TestIntegration_DeadHTTP2ConnectionIsFoundByItsPing(t *testing.T) {
 // A server that takes a large file slowly, for far longer than every bound,
 // still gets all of it: sending a body has no limit of its own, and the
 // wait for the answer starts only once the last byte is handed over.
+// Handed over means to the kernel: Linux loopback buffers hold megabytes
+// the server has yet to read, so the answer wait is longer than the other
+// bounds, yet still far shorter than the upload.
 func TestIntegration_SlowUploadIsNotCut(t *testing.T) {
 	t.Parallel()
 	const (
 		bound = 200 * time.Millisecond
-		size  = 32 << 20
+		size  = 64 << 20
 		chunk = 1 << 20
 		gap   = 40 * time.Millisecond
 	)
@@ -494,7 +497,7 @@ func TestIntegration_SlowUploadIsNotCut(t *testing.T) {
 			tr := stallTransport(t, srv,
 				httpapi.WithIdleReadTimeout(bound),
 				httpapi.WithResponseHeaderTimeout(bound),
-				httpapi.WithUploadResponseHeaderTimeout(bound),
+				httpapi.WithUploadResponseHeaderTimeout(5*bound),
 				httpapi.WithPingAfter(bound),
 				httpapi.WithPingTimeout(bound))
 
@@ -506,7 +509,7 @@ func TestIntegration_SlowUploadIsNotCut(t *testing.T) {
 			if got.Load() != size {
 				t.Fatalf("the server got %d of %d bytes", got.Load(), size)
 			}
-			if took := time.Since(start); took < 4*bound {
+			if took := time.Since(start); took < 10*bound {
 				t.Fatalf("the upload took %s, which does not outlast the bounds", took)
 			}
 		})
