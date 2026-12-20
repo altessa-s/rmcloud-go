@@ -23,6 +23,7 @@ func Claims(token string) map[string]any {
 	if obj == nil || *obj == nil {
 		return nil
 	}
+
 	return *obj
 }
 
@@ -35,10 +36,12 @@ func claimsOf[T any](token string) *T {
 	if raw == nil {
 		return nil
 	}
+
 	var obj *T
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return nil
 	}
+
 	return obj
 }
 
@@ -49,8 +52,11 @@ func jwtPayload(token string) []byte {
 	if !ok {
 		return nil
 	}
+
 	const base64Quantum = 4
+
 	pad := (base64Quantum - len(payload)%base64Quantum) % base64Quantum
+
 	encoded := make([]byte, len(payload), len(payload)+pad)
 	for i := range len(payload) {
 		switch c := payload[i]; c {
@@ -62,14 +68,18 @@ func jwtPayload(token string) []byte {
 			encoded[i] = c
 		}
 	}
+
 	for range pad {
 		encoded = append(encoded, '=')
 	}
+
 	raw := make([]byte, base64.StdEncoding.DecodedLen(len(encoded)))
+
 	n, err := base64.StdEncoding.Decode(raw, encoded)
 	if err != nil {
 		return nil
 	}
+
 	return raw[:n]
 }
 
@@ -77,16 +87,21 @@ func jwtPayload(token string) []byte {
 // second of exactly three.
 func middlePart(token string) (string, bool) {
 	var parts [3]string
+
 	n := 0
+
 	for piece := range strings.SplitSeq(token, ".") {
 		if piece == "" {
 			continue
 		}
+
 		if n == len(parts) {
 			return "", false
 		}
+
 		parts[n] = piece
 		n++
 	}
+
 	return parts[1], n == len(parts)
 }

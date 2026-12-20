@@ -68,6 +68,7 @@ func FileHash(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return digest.SHA256, nil
 }
 

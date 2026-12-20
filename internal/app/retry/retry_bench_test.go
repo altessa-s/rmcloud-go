@@ -25,10 +25,13 @@ var (
 // loop and not a fake clock's bookkeeping.
 type instantClock struct{}
 
+// Now returns a fixed instant, since the benchmarks never read the time.
 func (instantClock) Now() time.Time { return time.Unix(1800000000, 0) }
 
+// Sleep returns at once with the context error, so a retry costs no wall time.
 func (instantClock) Sleep(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 
+// BenchmarkShouldRetry times the retry decision for a retryable transport error and for a non-retryable HTTP 400.
 func BenchmarkShouldRetry(b *testing.B) {
 	for _, tc := range []struct {
 		name string
@@ -39,7 +42,9 @@ func BenchmarkShouldRetry(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			policy := Default()
+
 			b.ReportAllocs()
+
 			for b.Loop() {
 				sinkBool = policy.Retries(tc.err)
 			}
@@ -47,6 +52,7 @@ func BenchmarkShouldRetry(b *testing.B) {
 	}
 }
 
+// BenchmarkBackoff times the next-delay calculation for an exponential step on an HTTP 503 and for a Retry-After from a rate limit.
 func BenchmarkBackoff(b *testing.B) {
 	wait := 2 * time.Second
 	for _, tc := range []struct {
@@ -58,7 +64,9 @@ func BenchmarkBackoff(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			next := Default().backoff()
+
 			b.ReportAllocs()
+
 			var attempt int
 			for b.Loop() {
 				sinkDelay = next(attempt%3, tc.err)
@@ -68,8 +76,10 @@ func BenchmarkBackoff(b *testing.B) {
 	}
 }
 
+// BenchmarkRunPolicy times Run with an instant clock for a first-try success, a success after two retries and a permanent error.
 func BenchmarkRunPolicy(b *testing.B) {
 	failure := domain.Transport(domain.ReasonNotConnectedToInternet)
+
 	permanent := errors.New("not a protocol error")
 	for _, tc := range []struct {
 		name     string
@@ -83,25 +93,32 @@ func BenchmarkRunPolicy(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			ctx := b.Context()
 			runner := Default().On(instantClock{})
+
 			b.ReportAllocs()
+
 			for b.Loop() {
 				calls := 0
+
 				got, err := Run(ctx, runner, func(context.Context) (string, error) {
 					calls++
 					if calls <= tc.failures {
 						return "", tc.err
 					}
+
 					return "done", nil
 				})
 				if tc.err == permanent {
 					if !errors.Is(err, permanent) {
 						b.Fatal(err)
 					}
+
 					continue
 				}
+
 				if err != nil {
 					b.Fatal(err)
 				}
+
 				sinkText = got
 			}
 		})
@@ -114,11 +131,13 @@ func BenchmarkRun(b *testing.B) {
 	runner := Default().On(instantClock{})
 	ctx := b.Context()
 	b.ReportAllocs()
+
 	for b.Loop() {
 		got, err := Run(ctx, runner, func(context.Context) (string, error) { return "done", nil })
 		if err != nil {
 			b.Fatal(err)
 		}
+
 		sinkText = got
 	}
 }

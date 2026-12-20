@@ -30,5 +30,6 @@ func GoogHash(data []byte) string {
 func GoogHashSum(sum uint32) string {
 	var raw [4]byte
 	binary.BigEndian.PutUint32(raw[:], sum)
+
 	return "crc32c=" + base64.StdEncoding.EncodeToString(raw[:])
 }

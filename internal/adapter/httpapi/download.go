@@ -37,38 +37,49 @@ func (t *Transport) Download(ctx context.Context, req port.Request) (port.Respon
 	if limit <= 0 {
 		limit = domain.LimitFor(req.Expected)
 	}
+
 	if refused := (domain.Ceiling{Limit: limit}).Refusal(0, req.Expected); refused != nil {
 		return port.Response{}, refused
 	}
+
 	httpReq, err := newRequest(ctx, req)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	f, final, err := openDest(req.Dest)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	name := f.Name()
 	keep := false
+
 	defer func() {
 		_ = f.Close()
+
 		if !keep {
 			_ = os.Remove(name)
 		}
 	}()
+
 	setMemoryBody(httpReq, req.Body)
+
 	resp, snap, method, err := t.do(ctx, t.download, httpReq, req.Body, false)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	if resp.Body == nil {
 		resp.Body = io.NopCloser(bytes.NewReader(nil))
 	}
 	defer func() { _ = resp.Body.Close() }()
+
 	total := int64(-1)
 	if req.Expected > 0 {
 		total = req.Expected
 	}
+
 	n, err := copyLimited(f, resp.Body, limit, func(written int64) {
 		if req.Progress != nil {
 			req.Progress(written, total)
@@ -76,10 +87,13 @@ func (t *Transport) Download(ctx context.Context, req port.Request) (port.Respon
 	})
 	if errors.Is(err, errTooBig) {
 		finalURL, finalMethod := finalHop(resp, snap, method)
+
 		t.logger().Debug("oversized response", "bytes", n)
 		t.wire.oversized(resp.StatusCode, finalMethod, finalURL, resp.Header, limit)
+
 		return port.Response{}, domain.OversizedResponse(n, limit)
 	}
+
 	if err != nil {
 		return port.Response{}, t.failure(ctx, method, snap, err)
 	}
@@ -87,18 +101,23 @@ func (t *Transport) Download(ctx context.Context, req port.Request) (port.Respon
 	if err := ctx.Err(); err != nil {
 		return port.Response{}, t.failure(ctx, method, snap, err)
 	}
+
 	if err := f.Close(); err != nil {
 		return port.Response{}, t.failure(ctx, method, snap, err)
 	}
+
 	if final != "" {
 		if err := os.Rename(name, final); err != nil {
 			return port.Response{}, t.failure(ctx, method, snap, err)
 		}
+
 		name = final
 	}
+
 	keep = true
 	finalURL, finalMethod := finalHop(resp, snap, method)
 	t.wire.received(resp.StatusCode, finalMethod, finalURL, snap, resp.Header, nil, true, n)
+
 	return port.Response{
 		Status: resp.StatusCode,
 		Header: cloneHeader(resp.Header),
@@ -116,6 +135,7 @@ func openDest(dest string) (f *os.File, final string, err error) {
 		f, err = createTemp("")
 		return f, "", err
 	}
+
 	info, err := os.Stat(dest)
 	switch {
 	case err == nil && info.IsDir():
@@ -124,23 +144,29 @@ func openDest(dest string) (f *os.File, final string, err error) {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return nil, "", err
 	}
+
 	f, err = createTemp(filepath.Dir(dest))
 	if err != nil {
 		return nil, "", err
 	}
+
 	return f, dest, nil
 }
 
+// createTemp creates the temporary file a download is written to, in dir.
 func createTemp(dir string) (*os.File, error) {
 	f, err := os.CreateTemp(dir, "rmcloud-*")
 	if err != nil {
 		return nil, err
 	}
+
 	if err := os.Chmod(f.Name(), privateFile); err != nil {
 		name := f.Name()
 		_ = f.Close()
 		_ = os.Remove(name)
+
 		return nil, err
 	}
+
 	return f, nil
 }

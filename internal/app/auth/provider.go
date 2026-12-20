@@ -71,6 +71,7 @@ func New(secrets port.SecretStore, trip port.RoundTripper, clk clock.Clock, opts
 	case clk == nil:
 		panic("auth: Clock is required")
 	}
+
 	p := &Provider{
 		options: *newOptions(opts...),
 		secrets: secrets,
@@ -79,7 +80,9 @@ func New(secrets port.SecretStore, trip port.RoundTripper, clk clock.Clock, opts
 	}
 	p.retries = p.policy.On(clk)
 	p.buys = singleflight.New[uint64, redacted.RedactedString](singleflight.WithTimeout(p.exchangeTimeout))
+
 	return p
 }
 
+// logger returns the provider's logger.
 func (p *Provider) logger() *slog.Logger { return p.log }

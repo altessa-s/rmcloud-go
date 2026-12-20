@@ -33,19 +33,23 @@ func benchResolver(clk *testClock) *Resolver {
 		if err := ctx.Err(); err != nil {
 			return port.Response{}, err
 		}
+
 		return port.Response{Status: domain.StatusOK, Body: benchDiscovery}, nil
 	})
+
 	return NewResolver(domain.Production(), nowFunc(clk.now),
 		WithTokens(&staticTokens{token: euToken()}),
 		WithDiscovery(trip),
 		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 }
 
+// BenchmarkEndpoints times Resolver.Endpoints for a pinned resolver and for a region resolver that answers from its cache.
 func BenchmarkEndpoints(b *testing.B) {
 	b.Run("pinned", func(b *testing.B) {
 		r := NewResolver(domain.Production(), nowFunc(time.Now), WithPinned())
 		ctx := b.Context()
 		b.ReportAllocs()
+
 		for b.Loop() {
 			sinkEndpoints = r.Endpoints(ctx)
 		}
@@ -54,18 +58,23 @@ func BenchmarkEndpoints(b *testing.B) {
 		r := benchResolver(newClock(time.Date(2026, time.October, 31, 12, 0, 0, 0, time.UTC)))
 		ctx := b.Context()
 		b.ReportAllocs()
+
 		for b.Loop() {
 			sinkEndpoints = r.Endpoints(ctx)
 		}
 	})
 }
 
+// BenchmarkNotifications times Resolver.Notifications on a cache hit, and on a cache miss
+// where each call refetches and parses the discovery document.
 func BenchmarkNotifications(b *testing.B) {
 	b.Run("cache-hit", func(b *testing.B) {
 		r := benchResolver(newClock(time.Date(2026, time.October, 31, 12, 0, 0, 0, time.UTC)))
 		ctx := b.Context()
 		sinkURL = r.Notifications(ctx)
+
 		b.ReportAllocs()
+
 		for b.Loop() {
 			sinkURL = r.Notifications(ctx)
 		}
@@ -77,16 +86,20 @@ func BenchmarkNotifications(b *testing.B) {
 		r := benchResolver(clk)
 		ctx := b.Context()
 		b.ReportAllocs()
+
 		for b.Loop() {
 			clk.advance(domain.DiscoveryTTL + time.Second)
+
 			sinkURL = r.Notifications(ctx)
 		}
 	})
 }
 
+// BenchmarkParseDiscovery times interpret on the small EU discovery document and reports its bytes per second.
 func BenchmarkParseDiscovery(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(int64(len(benchDiscovery)))
+
 	for b.Loop() {
 		answer, store := interpret(benchDiscovery, domain.StatusOK)
 		if !store || answer == nil {

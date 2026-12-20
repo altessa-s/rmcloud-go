@@ -25,6 +25,7 @@ func (p Policy) On(clk clock.Clock) *Runner {
 	if clk == nil {
 		panic("retry: a policy needs a clock")
 	}
+
 	return &Runner{core: coreretry.NewPolicy(p.options(clk)...)}
 }
 
@@ -46,16 +47,19 @@ func Run[T any](ctx context.Context, r *Runner, op func(context.Context) (T, err
 // succeeded. The error is the last one op returned.
 func collect[T any](op func(context.Context) (T, error), loop func(func(context.Context) error) error) (T, error) {
 	var value T
+
 	err := loop(func(ctx context.Context) error {
 		v, err := op(ctx)
 		if err == nil {
 			value = v
 		}
+
 		return err
 	})
 	if err != nil {
 		var zero T
 		return zero, err
 	}
+
 	return value, nil
 }

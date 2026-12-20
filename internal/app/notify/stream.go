@@ -70,6 +70,7 @@ func New(hosts Hosts, tokens Tokens, dialer port.Dialer, clk clock.Clock, onSign
 	case clk == nil:
 		panic("notify: Clock is required")
 	}
+
 	s := &Stream{
 		options:  *newOptions(opts...),
 		hosts:    hosts,
@@ -78,9 +79,11 @@ func New(hosts Hosts, tokens Tokens, dialer port.Dialer, clk clock.Clock, onSign
 		clock:    clk,
 		onSignal: onSignal,
 	}
+
 	return s
 }
 
+// logger returns the stream's logger.
 func (s *Stream) logger() *slog.Logger { return s.log }
 
 // Start begins reading. A second call does nothing while a run is still
@@ -91,11 +94,13 @@ func (s *Stream) Start(ctx context.Context) {
 		s.mu.Unlock()
 		return
 	}
+
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	s.running = true
 	s.cancel = cancel
 	s.done = done
+
 	s.mu.Unlock()
 	go s.run(runCtx, done)
 }
@@ -107,19 +112,24 @@ func (s *Stream) Stop() {
 	s.mu.Lock()
 	cancel, sock, done := s.cancel, s.current, s.done
 	s.mu.Unlock()
+
 	if cancel != nil {
 		cancel()
 	}
+
 	if sock != nil {
 		_ = sock.Close()
 	}
+
 	if done != nil {
 		<-done
 	}
+
 	s.mu.Lock()
 	if s.done == done {
 		s.cancel = nil
 		s.done = nil
+
 		s.running = false
 		if s.current == sock {
 			s.current = nil
@@ -128,18 +138,21 @@ func (s *Stream) Stop() {
 	s.mu.Unlock()
 }
 
+// signal hands sig to the signal callback, if any.
 func (s *Stream) signal(sig Signal) {
 	if s.onSignal != nil {
 		s.onSignal(sig)
 	}
 }
 
+// setCurrent records sock as the socket in use.
 func (s *Stream) setCurrent(sock port.Socket) {
 	s.mu.Lock()
 	s.current = sock
 	s.mu.Unlock()
 }
 
+// clearCurrent forgets sock when it is still the socket in use.
 func (s *Stream) clearCurrent(sock port.Socket) {
 	s.mu.Lock()
 	if s.current == sock {

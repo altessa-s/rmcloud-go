@@ -18,8 +18,10 @@ func TestMain(m *testing.M) {
 	if code == 0 {
 		if err := leakcheck.Check(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
+
 			code = 1
 		}
 	}
+
 	os.Exit(code)
 }

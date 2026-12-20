@@ -15,6 +15,7 @@ func KindOf(err error) (kind Kind, ok bool) {
 	if !ok || e == nil {
 		return "", false
 	}
+
 	return e.Kind(), true
 }
 
@@ -31,6 +32,7 @@ func IsDocumentUnavailable(err error) bool {
 	if !ok {
 		return false
 	}
+
 	switch kind { //nolint:exhaustive // every other kind is a failure of the request
 	case KindUnsupportedSchema, KindMalformedIndex, KindHashMismatch, KindMissingHash:
 		return true
@@ -50,6 +52,7 @@ func IsHostUnreachable(err error) bool {
 	if !ok || e == nil {
 		return false
 	}
+
 	switch e.Reason { //nolint:exhaustive // only these reasons mean the host is not there
 	case ReasonCannotFindHost, ReasonCannotConnectToHost, ReasonDNSLookupFailed:
 		return true

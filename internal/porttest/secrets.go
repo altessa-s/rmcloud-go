@@ -36,6 +36,7 @@ func NewSecrets(initial map[domain.SecretName]string) *Secrets {
 	if values == nil {
 		values = make(map[domain.SecretName]string)
 	}
+
 	return &Secrets{values: values}
 }
 
@@ -51,9 +52,12 @@ func (s *Secrets) Secret(ctx context.Context, which domain.SecretName) (string, 
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	value, ok := s.values[which]
+
 	return value, ok, nil
 }
 
@@ -62,9 +66,12 @@ func (s *Secrets) Save(ctx context.Context, which domain.SecretName, value strin
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.values[which] = value
+
 	return nil
 }
 
@@ -74,12 +81,16 @@ func (s *Secrets) Forget(ctx context.Context, which domain.SecretName) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if s.refuse {
 		return ErrRefused
 	}
+
 	delete(s.values, which)
+
 	return nil
 }
 

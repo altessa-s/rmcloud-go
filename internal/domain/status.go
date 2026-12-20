@@ -19,11 +19,13 @@ func FromHTTP(status int, rawURL, retryAfter string, body []byte, unauthorized E
 	if IsSuccess(status) {
 		return nil
 	}
+
 	switch status {
 	case StatusUnauthorized, StatusForbidden:
 		if unauthorized != nil {
 			return unauthorized
 		}
+
 		return ErrUnauthorized
 	case StatusPaymentRequired:
 		return NotOnThisPlan(DetailOf(body))
@@ -41,10 +43,13 @@ func DetailOf(body []byte) string {
 	if body == nil {
 		return ""
 	}
+
 	if len(body) > DetailLimit {
 		body = body[:DetailLimit]
 	}
+
 	replaced := bytes.ToValidUTF8(body, []byte("\uFFFD"))
+
 	return strings.TrimSpace(string(replaced))
 }
 
@@ -59,10 +64,12 @@ func ParseRetryAfter(header string) *time.Duration {
 	if header == "" {
 		return nil
 	}
+
 	seconds, err := strconv.ParseFloat(header, 64)
 	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
 		return nil
 	}
+
 	nanos := seconds * float64(time.Second)
 	switch {
 	case nanos >= math.MaxInt64:
@@ -70,6 +77,7 @@ func ParseRetryAfter(header string) *time.Duration {
 	case nanos <= math.MinInt64:
 		return new(time.Duration(math.MinInt64))
 	}
+
 	return new(time.Duration(nanos))
 }
 
@@ -79,9 +87,11 @@ func PathOf(rawURL string) string {
 	if rawURL == "" {
 		return ""
 	}
+
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return ""
 	}
+
 	return u.Path
 }

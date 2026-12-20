@@ -18,5 +18,6 @@ func HostVersion() string {
 	if err != nil || raw == "" {
 		return ""
 	}
+
 	return domain.SystemVersion(raw)
 }

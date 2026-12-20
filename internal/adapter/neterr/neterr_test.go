@@ -21,10 +21,16 @@ import (
 	"github.com/altessa-s/rmcloud-go/internal/domaintest"
 )
 
+// timeoutNetError is a net.Error that reports a timeout without wrapping any errno, so tests can reach the bare-timeout branch of Classify.
 type timeoutNetError struct{}
 
-func (timeoutNetError) Error() string   { return "i/o timeout" }
-func (timeoutNetError) Timeout() bool   { return true }
+// Error returns the text of a plain i/o timeout.
+func (timeoutNetError) Error() string { return "i/o timeout" }
+
+// Timeout reports true so the error counts as a timeout.
+func (timeoutNetError) Timeout() bool { return true }
+
+// Temporary reports true to satisfy net.Error.
 func (timeoutNetError) Temporary() bool { return true }
 
 // headerTimeoutError has the shape of net/http's HTTP/1.1 wait for response
@@ -32,25 +38,39 @@ func (timeoutNetError) Temporary() bool { return true }
 // without being a context's error.
 type headerTimeoutError struct{}
 
-func (headerTimeoutError) Error() string     { return "net/http: timeout awaiting response headers" }
-func (headerTimeoutError) Timeout() bool     { return true }
-func (headerTimeoutError) Temporary() bool   { return true }
+// Error returns net/http's message for a response-header wait that ran out.
+func (headerTimeoutError) Error() string { return "net/http: timeout awaiting response headers" }
+
+// Timeout reports true so the error counts as a timeout.
+func (headerTimeoutError) Timeout() bool { return true }
+
+// Temporary reports true to satisfy net.Error.
+func (headerTimeoutError) Temporary() bool { return true }
+
+// Is makes errors.Is match context.DeadlineExceeded, as net/http's own timeout error does.
 func (headerTimeoutError) Is(err error) bool { return err == context.DeadlineExceeded } //nolint:errorlint // as net/http does
 
 // redactingError hides its cause's text and still unwraps to it, as an
 // HTTP client that redacts transport errors does.
 type redactingError struct{ cause error }
 
-func (redactingError) Error() string   { return "transport error (redacted)" }
+// Error returns a fixed message that hides the cause's text.
+func (redactingError) Error() string { return "transport error (redacted)" }
+
+// Unwrap returns the hidden cause so errors.Is and errors.As can still reach it.
 func (e redactingError) Unwrap() error { return e.cause }
 
+// TestClassify pins how Classify maps context, DNS, errno, TLS, HTTP/2 and truncated-body failures to domain transport reasons,
+// and that unrecognized errors and the caller's own cancellation come back unchanged.
 func TestClassify(t *testing.T) {
 	t.Parallel()
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+
 	expired, cancelExpired := context.WithTimeout(context.Background(), 0)
 	defer cancelExpired()
+
 	<-expired.Done()
 
 	refusedURL := &url.Error{Op: "Get", URL: "https://h.example/x", Err: syscall.ECONNREFUSED}
@@ -212,16 +232,20 @@ func TestClassify(t *testing.T) {
 			if ctx == nil && !tt.noCtx {
 				ctx = context.Background()
 			}
+
 			got := Classify(ctx, tt.err) //nolint:staticcheck // a nil context is a case Classify documents
 			if tt.same != nil {
 				if !errors.Is(got, tt.same) {
 					t.Fatalf("got %v (%T), want the original %v", got, got, tt.same)
 				}
+
 				return
 			}
+
 			if !domaintest.SameError(got, tt.want) {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
+
 			if errors.Is(got, context.DeadlineExceeded) || errors.Is(got, context.Canceled) {
 				t.Fatal("a mapped failure is not the context's error")
 			}

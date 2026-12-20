@@ -13,9 +13,13 @@ import (
 	"testing/iotest"
 )
 
+// TestReadLimited pins that readLimited returns the whole body for exact, missing, too small and too large size hints and for one-byte reads,
+// fails with errTooBig one byte past the limit, and passes read errors and io.ErrNoProgress through.
 func TestReadLimited(t *testing.T) {
 	t.Parallel()
+
 	body := strings.Repeat("x", 5000)
+
 	tests := []struct {
 		name  string
 		src   func() io.Reader
@@ -46,10 +50,12 @@ func TestReadLimited(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			got, err := readLimited(tt.src(), tt.limit, tt.hint)
 			if !errors.Is(err, tt.err) {
 				t.Fatalf("err %v, want %v", err, tt.err)
 			}
+
 			if tt.err == nil || tt.want != "" {
 				if !bytes.Equal(got, []byte(tt.want)) {
 					t.Fatalf("got %d bytes, want %d", len(got), len(tt.want))
@@ -63,8 +69,10 @@ func TestReadLimited(t *testing.T) {
 func TestReadLimitedAllocatesOnceForAnExactHint(t *testing.T) {
 	body := bytes.Repeat([]byte("y"), 1<<20)
 	src := bytes.NewReader(nil)
+
 	allocs := testing.AllocsPerRun(20, func() {
 		src.Reset(body)
+
 		got, err := readLimited(src, memoryLimit, int64(len(body)))
 		if err != nil || len(got) != len(body) {
 			t.Fatalf("%d %v", len(got), err)
@@ -82,6 +90,7 @@ func TestReadLimitedGrowsInFewSteps(t *testing.T) {
 	src := bytes.NewReader(nil)
 	allocs := testing.AllocsPerRun(10, func() {
 		src.Reset(body)
+
 		got, err := readLimited(src, memoryLimit, -1)
 		if err != nil || len(got) != len(body) {
 			t.Fatalf("%d %v", len(got), err)
@@ -93,10 +102,14 @@ func TestReadLimitedGrowsInFewSteps(t *testing.T) {
 	}
 }
 
+// TestReadLimitedBoundsGrowthByCeiling pins that a body exactly at the limit read without a hint never grows its buffer past limit+1 bytes.
 func TestReadLimitedBoundsGrowthByCeiling(t *testing.T) {
 	t.Parallel()
+
 	const limit = 1000
+
 	body := strings.Repeat("x", limit)
+
 	got, err := readLimited(strings.NewReader(body), limit, -1)
 	if err != nil || string(got) != body || cap(got) > limit+1 {
 		t.Fatalf("length %d, capacity %d, error %v", len(got), cap(got), err)

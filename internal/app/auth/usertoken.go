@@ -36,13 +36,16 @@ type userTokenCache struct {
 	generation uint64
 }
 
+// usable returns the cached token when it is still valid at now.
 func (c *userTokenCache) usable(now time.Time) (redacted.RedactedString, bool) {
 	if !c.has || !domain.IsUsable(c.expiry, new(c.heldSince), now) {
 		return "", false
 	}
+
 	return c.token, true
 }
 
+// remember caches token, noting when it was obtained and when it expires.
 func (c *userTokenCache) remember(token redacted.RedactedString, now time.Time) {
 	c.has = true
 	c.token = token
@@ -50,6 +53,7 @@ func (c *userTokenCache) remember(token redacted.RedactedString, now time.Time) 
 	c.expiry = domain.Expiry(token.Expose())
 }
 
+// drop forgets the cached token.
 func (c *userTokenCache) drop() {
 	c.has = false
 	c.token = ""
@@ -57,6 +61,7 @@ func (c *userTokenCache) drop() {
 	c.expiry = nil
 }
 
+// rejects reports whether the server already rejected token.
 func (c *userTokenCache) rejects(token redacted.RedactedString) bool {
 	return c.rejected != nil && *c.rejected == token
 }
@@ -77,9 +82,11 @@ func (p *Provider) UserToken(ctx context.Context) (redacted.RedactedString, erro
 	ignoreStored := p.cache.ignoreStored
 	token, ok := p.cache.usable(p.serverNowLocked())
 	p.mu.Unlock()
+
 	if ok {
 		return token, nil
 	}
+
 	if ignoreStored {
 		return p.sharedBuy(ctx, session)
 	}
@@ -91,7 +98,9 @@ func (p *Provider) UserToken(ctx context.Context) (redacted.RedactedString, erro
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return "", ctxErr
 		}
+
 		p.logger().Debug("user token store read failed: buying a new token", "err", err)
+
 		ok = false
 	}
 
@@ -107,15 +116,19 @@ func (p *Provider) UserToken(ctx context.Context) (redacted.RedactedString, erro
 		p.mu.Unlock()
 		return token, nil
 	}
+
 	if ok && generation == p.cache.generation && !p.cache.rejects(stored) && domain.IsFresh(stored.Expose(), now) {
 		p.cache.remember(stored, now)
 		p.mu.Unlock()
+
 		return stored, nil
 	}
 	p.mu.Unlock()
+
 	return p.sharedBuy(ctx, session)
 }
 
+// sharedBuy buys a user token for session, sharing one exchange among concurrent callers.
 func (p *Provider) sharedBuy(ctx context.Context, session uint64) (redacted.RedactedString, error) {
 	bought, err := p.buys.Do(ctx, session, func(work context.Context) (redacted.RedactedString, error) {
 		return p.buy(work, session)
@@ -125,6 +138,7 @@ func (p *Provider) sharedBuy(ctx context.Context, session uint64) (redacted.Reda
 		// DeadlineExceeded would read as the caller's deadline.
 		return "", domain.Transport(domain.ReasonTimedOut)
 	}
+
 	return bought, err
 }
 
@@ -136,6 +150,7 @@ func (p *Provider) Plan(ctx context.Context) (*domain.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return domain.PlanFromToken(token.Expose()), nil
 }
 
@@ -147,6 +162,7 @@ func (p *Provider) Plan(ctx context.Context) (*domain.Plan, error) {
 func (p *Provider) InvalidateUserToken(refused redacted.RedactedString) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	p.cache.rejected = new(refused)
 	if p.cache.has && p.cache.token == refused {
 		p.cache.drop()
@@ -175,6 +191,7 @@ func (p *Provider) serverNowLocked() time.Time {
 	if p.skew != nil {
 		now = now.Add(-*p.skew)
 	}
+
 	return now
 }
 
@@ -191,28 +208,35 @@ func (p *Provider) serverNowLocked() time.Time {
 // A skew past [clockSkewTolerance] is logged once per measurement.
 func (p *Provider) noteClockSkew(token redacted.RedactedString) time.Time {
 	issued := domain.IssuedAt(token.Expose())
+
 	p.mu.Lock()
 	if issued != nil {
 		p.skew = new(p.clock.Now().Sub(*issued))
 	}
+
 	now, skew := p.serverNowLocked(), p.skew
 	p.mu.Unlock()
+
 	if issued != nil && skew.Abs() > clockSkewTolerance {
 		direction := "ahead"
 		if *skew < 0 {
 			direction = "behind"
 		}
+
 		p.logger().Warn(
 			"the local clock is off the server's: tokens are judged in the server's time, and this machine's date and time want checking",
 			"seconds", int64(skew.Abs()/time.Second), "direction", direction,
 		)
 	}
+
 	return now
 }
 
+// currentSession returns the current session counter.
 func (p *Provider) currentSession() uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return p.session
 }
 
@@ -226,14 +250,18 @@ func (p *Provider) buy(ctx context.Context, session uint64) (redacted.RedactedSt
 	if err != nil {
 		return "", err
 	}
+
 	if !ok {
 		return "", domain.ErrNotRegistered
 	}
+
 	dest := p.endpoints.NewUserToken()
+
 	raw, err := p.post(ctx, dest, p.headers(device, false), []byte{}, nil, domain.ErrAccountWithoutTablet)
 	if err != nil {
 		return "", err
 	}
+
 	token, err := bearerToken(raw, "user token")
 	if err != nil {
 		return "", err
@@ -241,6 +269,7 @@ func (p *Provider) buy(ctx context.Context, session uint64) (redacted.RedactedSt
 
 	p.storeMu.Lock()
 	defer p.storeMu.Unlock()
+
 	if p.currentSession() != session {
 		p.logger().Info("user token arrived for a registration that is gone: dropping it")
 		return "", domain.ErrNotRegistered
@@ -260,17 +289,21 @@ func (p *Provider) buy(ctx context.Context, session uint64) (redacted.RedactedSt
 	} else {
 		err = p.secrets.Forget(ctx, domain.SecretUserToken)
 	}
+
 	if err != nil {
 		p.logger().Error("the user token could not be kept in the store", "err", err)
 	}
+
 	p.mu.Lock()
 	if err == nil {
 		p.cache.ignoreStored = false
 	}
+
 	p.cache.remember(token, now)
 	p.cache.rejected = nil
 	p.cache.generation++
 	p.mu.Unlock()
 	p.logger().Debug("got user token")
+
 	return token, nil
 }

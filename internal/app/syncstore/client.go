@@ -48,8 +48,10 @@ type pinned struct {
 	endpoints domain.Endpoints
 }
 
+// Endpoints returns the pinned endpoints.
 func (p pinned) Endpoints(context.Context) domain.Endpoints { return p.endpoints }
 
+// SyncHostFailed does nothing, because a pinned host never changes.
 func (p pinned) SyncHostFailed() {}
 
 // productionHosts is the default host source: production, pinned.
@@ -71,6 +73,7 @@ func New(tokens Tokens, transport port.Transport, files port.Files, clk clock.Cl
 	case clk == nil:
 		panic("syncstore: Clock is required")
 	}
+
 	c := &Client{
 		options:   *newOptions(opts...),
 		transport: transport,
@@ -82,29 +85,38 @@ func New(tokens Tokens, transport port.Transport, files port.Files, clk clock.Cl
 	rootPolicy.Retryable = retry.OnlyRateLimits
 	c.retries = c.policy.On(clk)
 	c.rootRetries = rootPolicy.On(clk)
+
 	return c
 }
 
+// logger returns the client's logger.
 func (c *Client) logger() *slog.Logger { return c.log }
 
+// cachedVersion returns the cached root version, if there is one.
 func (c *Client) cachedVersion() (domain.RootVersion, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if c.rootVersion == nil {
 		return "", false
 	}
+
 	return *c.rootVersion, true
 }
 
+// storeVersion caches version as the current root version.
 func (c *Client) storeVersion(version domain.RootVersion) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.rootVersion = new(version)
 }
 
+// clearVersion drops the cached root version when it is still version.
 func (c *Client) clearVersion(version domain.RootVersion) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if c.rootVersion != nil && *c.rootVersion == version {
 		c.rootVersion = nil
 	}
@@ -117,14 +129,17 @@ func (c *Client) note(advisory domain.RootAdvisory) {
 	previous := c.lastAdvisory
 	c.lastAdvisory = new(advisory)
 	c.mu.Unlock()
+
 	remarks := advisory.Remarks(previous)
 	if len(remarks) == 0 {
 		return
 	}
+
 	msg := "root pointer: " + strings.Join(remarks, "; ")
 	if advisory.IsOrdinary() {
 		c.logger().Debug(msg)
 		return
 	}
+
 	c.logger().Info(msg)
 }

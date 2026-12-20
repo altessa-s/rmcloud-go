@@ -34,20 +34,25 @@ type idleWatch struct {
 func watchIdle(src io.Reader, after time.Duration, stall context.CancelCauseFunc) *idleWatch {
 	w := &idleWatch{src: src, stall: stall, after: after}
 	w.timer = time.AfterFunc(after, w.fire)
+
 	return w
 }
 
+// fire marks the watch expired and stalls the read.
 func (w *idleWatch) fire() {
 	w.expired.Store(true)
 	w.stall(errIdleRead)
 }
 
+// stop cancels the idle timer.
 func (w *idleWatch) stop() { w.timer.Stop() }
 
+// Read reads from the source and restarts the idle timer whenever data arrives.
 func (w *idleWatch) Read(p []byte) (int, error) {
 	n, err := w.src.Read(p)
 	if n > 0 {
 		w.timer.Reset(w.after)
 	}
+
 	return n, err
 }

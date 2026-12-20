@@ -35,31 +35,39 @@ func Classify(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if ctx != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			return cerr
 		}
 	}
+
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
 	}
+
 	if errors.Is(err, context.DeadlineExceeded) {
 		if ctx != nil {
 			return domain.Transport(domain.ReasonTimedOut)
 		}
+
 		return context.DeadlineExceeded
 	}
+
 	if dns, ok := errors.AsType[*net.DNSError](err); ok {
 		if dns.IsNotFound {
 			return domain.Transport(domain.ReasonCannotFindHost)
 		}
+
 		return domain.Transport(domain.ReasonDNSLookupFailed)
 	}
+
 	if code, ok := errnoCode(err); ok {
 		if mapped := fromErrno(code); mapped != nil {
 			return mapped
 		}
 	}
+
 	if errors.Is(err, io.ErrUnexpectedEOF) {
 		return domain.Transport(domain.ReasonNetworkConnectionLost)
 	}
@@ -68,18 +76,23 @@ func Classify(ctx context.Context, err error) error {
 	if isTLSFailure(err) {
 		return domain.Transport(domain.ReasonSecureConnectionFailed)
 	}
+
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return domain.Transport(domain.ReasonTimedOut)
 	}
+
 	if _, ok := errors.AsType[*net.OpError](err); ok {
 		return domain.Transport(domain.ReasonNetworkConnectionLost)
 	}
+
 	if network.IsRequestTimeoutError(err) {
 		return domain.Transport(domain.ReasonTimedOut)
 	}
+
 	if isHTTP2ConnectionLost(err) {
 		return domain.Transport(domain.ReasonNetworkConnectionLost)
 	}
+
 	return err
 }
 
@@ -103,6 +116,7 @@ func isHTTP2ConnectionLost(err error) bool {
 			return err.Error() == http2ConnectionLost
 		}
 	}
+
 	return false
 }
 
@@ -117,6 +131,7 @@ const (
 	wsaHostUnreach = 10065
 )
 
+// fromErrno maps a Windows socket error code to a transport error, or nil when the code is not a known network failure.
 func fromErrno(code int) error {
 	switch code {
 	case wsaConnRefused:
@@ -138,18 +153,24 @@ func isTLSFailure(err error) bool {
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return true
 	}
+
 	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
 		return true
 	}
+
 	if _, ok := errors.AsType[x509.HostnameError](err); ok {
 		return true
 	}
+
 	if _, ok := errors.AsType[x509.CertificateInvalidError](err); ok {
 		return true
 	}
+
 	if _, ok := errors.AsType[tls.AlertError](err); ok {
 		return true
 	}
+
 	_, ok := errors.AsType[tls.RecordHeaderError](err)
+
 	return ok
 }

@@ -36,15 +36,19 @@ type Dialer struct {
 func (d Dialer) Dial(ctx context.Context, endpoint url.URL, header port.Header) (port.Socket, error) {
 	copied := make(http.Header, len(header)+1)
 	hasUA := false
+
 	for name, values := range header {
 		if strings.EqualFold(name, "User-Agent") {
 			hasUA = true
 		}
+
 		copied[name] = append([]string(nil), values...)
 	}
+
 	if !hasUA {
 		copied["User-Agent"] = []string{""}
 	}
+
 	client := &http.Client{
 		Transport: d.Transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -61,10 +65,12 @@ func (d Dialer) Dial(ctx context.Context, endpoint url.URL, header port.Header) 
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 			loc := endpoint.String()
+
 			if resp.Request != nil && resp.Request.URL != nil {
 				u := resp.Request.URL
 				loc = u.String()
 			}
+
 			if mapped := domain.FromHTTP(resp.StatusCode, loc, resp.Header.Get("Retry-After"), nil, nil); mapped != nil {
 				return nil, mapped
 			}
@@ -73,10 +79,13 @@ func (d Dialer) Dial(ctx context.Context, endpoint url.URL, header port.Header) 
 		// names it, so a dropped socket says why.
 		return nil, neterr.Classify(ctx, err)
 	}
+
 	conn.SetReadLimit(readLimit)
+
 	return &socket{conn: conn}, nil
 }
 
+// wireURL returns u with its HTTP scheme replaced by the matching WebSocket scheme.
 func wireURL(u url.URL) url.URL {
 	switch strings.ToLower(u.Scheme) {
 	case "https":
@@ -84,19 +93,23 @@ func wireURL(u url.URL) url.URL {
 	case "http":
 		u.Scheme = "ws"
 	}
+
 	return u
 }
 
+// socket is a port.Socket over a WebSocket connection.
 type socket struct {
 	conn   *websocket.Conn
 	closed atomic.Bool
 }
 
+// Receive waits for the next frame and returns it with its type.
 func (s *socket) Receive(ctx context.Context) (port.Frame, error) {
 	typ, data, err := s.conn.Read(ctx)
 	if err != nil {
 		return port.Frame{}, err
 	}
+
 	if typ == websocket.MessageText {
 		return port.Frame{Textual: true, Text: string(data)}, nil
 	}
@@ -104,12 +117,15 @@ func (s *socket) Receive(ctx context.Context) (port.Frame, error) {
 	return port.Frame{Binary: data}, nil
 }
 
+// Ping sends a ping and waits for the pong.
 func (s *socket) Ping(ctx context.Context) error { return s.conn.Ping(ctx) }
 
+// Close closes the connection once. Later calls do nothing.
 func (s *socket) Close() error {
 	if !s.closed.CompareAndSwap(false, true) {
 		return nil
 	}
+
 	return s.conn.Close(websocket.StatusGoingAway, "")
 }
 
@@ -119,6 +135,7 @@ func (s *socket) Abort() error {
 	if !s.closed.CompareAndSwap(false, true) {
 		return nil
 	}
+
 	return s.conn.CloseNow()
 }
 

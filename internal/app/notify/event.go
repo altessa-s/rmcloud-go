@@ -45,6 +45,7 @@ type envelope struct {
 // The decoder still refuses duplicate names and invalid UTF-8.
 type attributes map[string]string
 
+// errNotAnObject is returned when the attributes of an event are not a JSON object.
 var errNotAnObject = errors.New("notify: attributes are not an object")
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -53,18 +54,23 @@ func (a *attributes) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	case 'n':
 		*a = nil
 		_, err := dec.ReadToken()
+
 		return err
 	case '{':
 	default:
 		if _, err := dec.ReadValue(); err != nil {
 			return err
 		}
+
 		return errNotAnObject
 	}
+
 	if _, err := dec.ReadToken(); err != nil {
 		return err
 	}
+
 	attrs := make(attributes)
+
 	for dec.PeekKind() != '}' {
 		tok, err := dec.ReadToken()
 		if err != nil {
@@ -72,16 +78,21 @@ func (a *attributes) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		// A token is void after the next decoder call: take the name first.
 		name := tok.String()
+
 		value, err := attributeValue(dec)
 		if err != nil {
 			return err
 		}
+
 		attrs[name] = value
 	}
+
 	if _, err := dec.ReadToken(); err != nil {
 		return err
 	}
+
 	*a = attrs
+
 	return nil
 }
 
@@ -96,6 +107,7 @@ func attributeValue(dec *jsontext.Decoder) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		return tok.String(), nil
 	default:
 		value, err := dec.ReadValue()
@@ -112,15 +124,18 @@ func attributeValue(dec *jsontext.Decoder) (string, error) {
 // Only the first JSON value of the frame is read; what follows it is not.
 func parse(frame port.Frame, own *string) (Event, bool) {
 	var env envelope
+
 	dec := jsontext.NewDecoder(frameReader(frame))
 	if err := json.UnmarshalDecode(dec, &env); err != nil || env.Message == nil || env.Message.Attributes == nil {
 		return Event{}, false
 	}
+
 	attrs := map[string]string(env.Message.Attributes)
 	present := func(key string) bool {
 		_, ok := attrs[key]
 		return ok
 	}
+
 	event := Event{
 		Name:           attrs["event"],
 		Kind:           knownKind(attrs["event"]),
@@ -134,14 +149,17 @@ func parse(frame port.Frame, own *string) (Event, bool) {
 	} else {
 		event.Device = attrs["sourceDeviceID"]
 	}
+
 	if present("id") {
 		event.DocumentID = attrs["id"]
 	} else {
 		event.DocumentID = attrs["ID"]
 	}
+
 	if own != nil && present("sourceDeviceID") && *own == attrs["sourceDeviceID"] {
 		event.FromThisDevice = true
 	}
+
 	return event, true
 }
 
@@ -150,12 +168,14 @@ func frameReader(frame port.Frame) io.Reader {
 	if frame.Textual {
 		return strings.NewReader(frame.Text)
 	}
+
 	return bytes.NewReader(frame.Binary)
 }
 
 // nullText is the desktop's description of JSON null.
 const nullText = "<null>"
 
+// knownKind returns name as a Kind when it is a known event kind, and an empty Kind otherwise.
 func knownKind(name string) Kind {
 	switch Kind(name) {
 	case KindSyncComplete, KindSearchIndexUpdated, KindIntegrationsUpdated,
@@ -178,11 +198,13 @@ func stringify(value jsontext.Value) string {
 		if err := json.Unmarshal(value, &s); err != nil {
 			return ""
 		}
+
 		return s
 	default:
 		if err := value.Compact(); err != nil {
 			return ""
 		}
+
 		return string(value)
 	}
 }

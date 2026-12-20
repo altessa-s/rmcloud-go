@@ -48,9 +48,11 @@ func (c *Clock) Sleep(ctx context.Context, d time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	c.mu.Lock()
 	c.delays = append(c.delays, d)
 	c.mu.Unlock()
+
 	return c.Clock.Sleep(ctx, d)
 }
 
@@ -60,6 +62,7 @@ func (c *Clock) Advance(d time.Duration) {
 	if c.fake == nil {
 		panic("porttest: Advance on a recording clock")
 	}
+
 	c.fake.Advance(d)
 }
 
@@ -67,5 +70,6 @@ func (c *Clock) Advance(d time.Duration) {
 func (c *Clock) Delays() []time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return append([]time.Duration(nil), c.delays...)
 }

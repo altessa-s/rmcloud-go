@@ -26,6 +26,7 @@ func (h Header) Get(name string) string {
 			return values[0]
 		}
 	}
+
 	return ""
 }
 

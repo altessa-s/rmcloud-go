@@ -34,6 +34,7 @@ var _ port.RoundTripper = (*Discovery)(nil)
 func NewDiscovery(rt http.RoundTripper, opts ...Option) *Discovery {
 	cfg := newOptions(opts...)
 	base := []client.Option{client.WithoutRetry(), client.WithoutRedirects()}
+
 	switch {
 	case rt != nil:
 		base = append(base, client.WithClient(&http.Client{Transport: nilResponseGuard{rt}}), client.WithoutSSRFProtection())
@@ -42,6 +43,7 @@ func NewDiscovery(rt http.RoundTripper, opts ...Option) *Discovery {
 	default:
 		base = append(base, client.WithTransport(pooled(cfg.roots)))
 	}
+
 	return &Discovery{client: client.New(base...)}
 }
 
@@ -54,23 +56,30 @@ func (d *Discovery) RoundTrip(ctx context.Context, req port.Request) (port.Respo
 	if method == "" {
 		method = http.MethodGet
 	}
+
 	httpReq, err := newHTTPRequest(ctx, method, req.URL)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	httpReq.Header.Set("User-Agent", "")
+
 	resp, err := d.client.Do(httpReq)
 	if err != nil {
 		return port.Response{}, classify(ctx, err)
 	}
+
 	defer func() { _ = resp.Body.Close() }()
+
 	body, err := io.ReadAll(io.LimitReader(resp.Body, domain.DiscoveryLimit+1))
 	// A body closed by cancellation can report EOF after a partial host list.
 	if callerErr := ctx.Err(); callerErr != nil {
 		return port.Response{}, callerErr
 	}
+
 	if err != nil {
 		return port.Response{}, classify(ctx, err)
 	}
+
 	return port.Response{Status: resp.StatusCode, Header: cloneHeader(resp.Header), Body: body}, nil
 }

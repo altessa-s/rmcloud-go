@@ -29,13 +29,16 @@ func classify(ctx context.Context, err error) error {
 		if client.IsSSRFError(err) != nil {
 			return domain.Transport(domain.ReasonBlocked)
 		}
+
 		if client.IsCircuitBreakerOpen(err) {
 			return domain.Transport(domain.ReasonCircuitOpen)
 		}
 	}
+
 	mapped := neterr.Classify(ctx, err)
 	if _, isProtocol := domain.KindOf(mapped); !isProtocol && errors.Is(mapped, errNotHTTP) {
 		return domain.MalformedResponse("response is not HTTP")
 	}
+
 	return mapped
 }

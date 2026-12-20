@@ -53,16 +53,20 @@ type Transport struct {
 func New(opts ...Option) *Transport {
 	t := &Transport{options: *newOptions(opts...)}
 	t.wire.level = t.level
+
 	t.wire.writer = t.wireWriter
 	if t.wire.writer == nil {
 		t.wire.writer = slogDebugWriter{log: t.logger}
 	}
+
 	if t.host == nil {
 		t.memBase, t.upBase, t.dlBase = t.baseTransports()
 	}
+
 	t.memory = t.client(t.memBase)
 	t.upload = t.client(t.upBase)
 	t.download = t.client(t.dlBase)
+
 	return t
 }
 
@@ -79,11 +83,14 @@ func (t *Transport) client(base *http.Transport) *http.Client {
 	default:
 		opts = append(opts, client.WithTransport(base))
 	}
+
 	c := client.New(opts...)
 	c.CheckRedirect = t.checkRedirect
+
 	return c
 }
 
+// logger returns the transport's logger.
 func (t *Transport) logger() *slog.Logger { return t.log }
 
 // CloseIdleConnections closes the idle connections of every client. A call
@@ -102,6 +109,7 @@ func (t *Transport) baseTransports() (memory, upload, download *http.Transport) 
 	upload = t.bounded(t.uploadResponseHeaderTimeout)
 	download = t.bounded(t.responseHeaderTimeout)
 	download.MaxConnsPerHost = downloadConnsPerHost
+
 	return memory, upload, download
 }
 
@@ -115,6 +123,7 @@ func (t *Transport) bounded(headerTimeout time.Duration) *http.Transport {
 	tr := pooled(t.roots)
 	tr.ResponseHeaderTimeout = headerTimeout
 	tr.HTTP2 = &http.HTTP2Config{SendPingTimeout: t.pingAfter, PingTimeout: t.pingTimeout}
+
 	return tr
 }
 
@@ -124,10 +133,12 @@ func (t *Transport) bounded(headerTimeout time.Duration) *http.Transport {
 // socket is long-lived and keeps itself alive.
 func Pooled(roots *x509.CertPool) *http.Transport { return pooled(roots) }
 
+// pooled returns a pooled HTTP transport that trusts roots.
 func pooled(roots *x509.CertPool) *http.Transport {
 	tr := client.DefaultPooledTransport()
 	tr.TLSClientConfig = tlsutils.DefaultClientTLSConfig("")
 	tr.TLSClientConfig.RootCAs = roots
+
 	return tr
 }
 
@@ -139,11 +150,13 @@ var errNotHTTP = errors.New("httpapi: round tripper returned no response and no 
 // than by the wording of net/http's own message.
 type nilResponseGuard struct{ rt http.RoundTripper }
 
+// RoundTrip calls the wrapped round tripper and turns a nil response without an error into errNotHTTP.
 func (g nilResponseGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := g.rt.RoundTrip(req)
 	if resp == nil && err == nil {
 		return nil, errNotHTTP
 	}
+
 	return resp, err
 }
 
@@ -155,14 +168,18 @@ var _ port.Transport = (*Transport)(nil)
 func (t *Transport) RoundTrip(ctx context.Context, req port.Request) (port.Response, error) {
 	reqCtx, stall := context.WithCancelCause(ctx)
 	defer stall(nil)
+
 	httpReq, err := newRequest(reqCtx, req)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	setMemoryBody(httpReq, req.Body)
+
 	resp, snap, method, err := t.do(ctx, t.memory, httpReq, req.Body, false) //nolint:bodyclose // readMemory closes it
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	return t.readMemory(ctx, resp, snap, method, stall)
 }

@@ -19,6 +19,7 @@ func SameError(err, want error) bool {
 			return true
 		}
 	}
+
 	return false
 }
 

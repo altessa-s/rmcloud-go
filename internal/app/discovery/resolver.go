@@ -55,6 +55,7 @@ func NewResolver(configured domain.Endpoints, clk clock.Clock, opts ...Option) *
 	if clk == nil {
 		panic("discovery: NewResolver needs a clock")
 	}
+
 	r := &Resolver{
 		options:    *newOptions(opts...),
 		configured: configured,
@@ -67,9 +68,11 @@ func NewResolver(configured domain.Endpoints, clk clock.Clock, opts ...Option) *
 	if r.pinned {
 		r.tokens = nil
 	}
+
 	return r
 }
 
+// logger returns the resolver's logger.
 func (r *Resolver) logger() *slog.Logger { return r.log }
 
 // Endpoints returns the hosts for this call. It does not fail and it does
@@ -86,6 +89,7 @@ func (r *Resolver) SyncHostFailed() {
 	if r.pinned {
 		return
 	}
+
 	r.mu.Lock()
 	r.demoted = true
 	r.haveAttempt = false
@@ -93,6 +97,7 @@ func (r *Resolver) SyncHostFailed() {
 	first := !r.demoteLogged
 	r.demoteLogged = true
 	r.mu.Unlock()
+
 	if first {
 		r.logger().Warn("the region host did not answer; falling back to the configured sync host")
 	}
@@ -105,10 +110,13 @@ func (r *Resolver) Notifications(ctx context.Context) url.URL {
 	if r.pinned {
 		return r.configured.Notifications()
 	}
+
 	ep, region := r.endpointsAndRegion(ctx)
+
 	answer := r.discover(ctx, ep.Discovery())
 	if chosen := chooseNotifications(answer, ep, region); chosen != nil {
 		return domain.NotificationsOn(*chosen)
 	}
+
 	return ep.Notifications()
 }

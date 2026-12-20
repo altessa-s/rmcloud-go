@@ -18,6 +18,7 @@ func canonical(e Error) error {
 	case *WriteRejectedError:
 		return canonicalStatus(e.Status)
 	}
+
 	switch e.Kind() { //nolint:exhaustive // the other kinds have no canonical error
 	case KindTransport, KindRateLimited:
 		return coreerrors.ErrUnavailable
@@ -34,6 +35,7 @@ func canonical(e Error) error {
 	}
 }
 
+// canonicalStatus returns the shared error for status, or nil when it has none.
 func canonicalStatus(status int) error {
 	switch {
 	case status == StatusNotFound:
@@ -45,6 +47,7 @@ func canonicalStatus(status int) error {
 	}
 }
 
+// isCanonical reports whether target is the shared error that e stands for.
 func isCanonical(e Error, target error) bool {
 	c := canonical(e)
 	return c != nil && target == c

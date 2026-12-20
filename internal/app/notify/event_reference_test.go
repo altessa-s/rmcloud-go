@@ -22,25 +22,31 @@ func parseReference(frame port.Frame, own *string) (Event, bool) {
 			Attributes map[string]jsontext.Value `json:"attributes"`
 		} `json:"message"`
 	}
+
 	data := frame.Binary
 	if frame.Textual {
 		data = []byte(frame.Text)
 	}
+
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if err := json.UnmarshalDecode(dec, &env); err != nil || env.Message == nil || env.Message.Attributes == nil {
 		return Event{}, false
 	}
+
 	attrs := make(map[string]string, len(env.Message.Attributes))
 	for key, value := range env.Message.Attributes {
 		attrs[key] = stringify(value)
 	}
+
 	pick := func(first, second string) string {
 		if v, ok := attrs[first]; ok {
 			return v
 		}
+
 		return attrs[second]
 	}
 	_, fromDevice := attrs["sourceDeviceID"]
+
 	return Event{
 		Name:           attrs["event"],
 		Kind:           knownKind(attrs["event"]),
@@ -54,6 +60,7 @@ func parseReference(frame port.Frame, own *string) (Event, bool) {
 	}, true
 }
 
+// referenceSeeds are the inputs of the reference comparison: a valid envelope, duplicate keys, wrong types, trailing data and invalid UTF-8.
 var referenceSeeds = []string{
 	sampleEnvelope,
 	`{"message":{"attributes":{"n":1,"f":1.50,"yes":true,"no":false,"z":null,"obj":{ "a" : [1, 2] }}}}`,
@@ -72,6 +79,7 @@ var referenceSeeds = []string{
 	``,
 }
 
+// sameEvent reports whether a and b agree in every field parse fills in except Frame.
 func sameEvent(a, b Event) bool {
 	return maps.Equal(a.Attributes, b.Attributes) &&
 		a.Name == b.Name && a.Kind == b.Kind && a.Device == b.Device &&
@@ -79,10 +87,13 @@ func sameEvent(a, b Event) bool {
 		a.SourceDeviceID == b.SourceDeviceID && a.FromThisDevice == b.FromThisDevice
 }
 
+// checkAgainstReference parses raw as a text frame and as a binary frame and fails when either differs from the reference parser.
 func checkAgainstReference(t *testing.T, raw string, own *string) {
 	t.Helper()
+
 	for _, frame := range []port.Frame{textFrame(raw), {Binary: []byte(raw)}} {
 		got, ok := parse(frame, own)
+
 		want, wantOK := parseReference(frame, own)
 		if ok != wantOK || (ok && !sameEvent(got, want)) {
 			t.Fatalf("parse(%q) = %+v %v, want %+v %v", raw, got, ok, want, wantOK)
@@ -90,24 +101,30 @@ func checkAgainstReference(t *testing.T, raw string, own *string) {
 	}
 }
 
+// TestParseMatchesReference pins that parse and the reference parser agree on every seed, with and without an own device ID.
 func TestParseMatchesReference(t *testing.T) {
 	t.Parallel()
+
 	own := "device-1"
+
 	for _, raw := range referenceSeeds {
 		checkAgainstReference(t, raw, nil)
 		checkAgainstReference(t, raw, &own)
 	}
 }
 
+// FuzzParseEventMatchesReference starts from referenceSeeds and requires parse to agree with the reference parser on mutated input.
 func FuzzParseEventMatchesReference(f *testing.F) {
 	for _, raw := range referenceSeeds {
 		f.Add(raw, "device-1")
 	}
+
 	f.Fuzz(func(t *testing.T, raw, own string) {
 		var ownPtr *string
 		if own != "" {
 			ownPtr = &own
 		}
+
 		checkAgainstReference(t, raw, ownPtr)
 	})
 }

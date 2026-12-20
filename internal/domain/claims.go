@@ -19,6 +19,7 @@ func Expiry(token string) *time.Time {
 	if claims == nil {
 		return nil
 	}
+
 	return parseExp(claims.Exp)
 }
 
@@ -32,6 +33,7 @@ func IssuedAt(token string) *time.Time {
 	if claims == nil {
 		return nil
 	}
+
 	return parseExp(claims.Iat)
 }
 
@@ -41,6 +43,7 @@ func IssuedAt(token string) *time.Time {
 // nanosecond argument of time.Unix stays non-negative.
 func parseExp(v any) *time.Time {
 	var sec float64
+
 	switch n := v.(type) {
 	case float64:
 		sec = n
@@ -58,11 +61,13 @@ func parseExp(v any) *time.Time {
 	if math.IsNaN(sec) || sec >= math.MaxInt64 || sec <= math.MinInt64 {
 		return nil
 	}
+
 	whole, frac := math.Modf(sec)
 	if frac < 0 {
 		whole--
 		frac++
 	}
+
 	return new(time.Unix(int64(whole), int64(frac*float64(time.Second))).UTC())
 }
 
@@ -74,10 +79,12 @@ func DeviceID(token string) *string {
 	if claims == nil {
 		return nil
 	}
+
 	id, ok := claims.DeviceID.(string)
 	if !ok || id == "" {
 		return nil
 	}
+
 	return new(id)
 }
 
@@ -93,20 +100,26 @@ func PlanFromToken(token string) *Plan {
 	if claims == nil {
 		return nil
 	}
+
 	var level *string
 	if raw, ok := claims.Level.(string); ok && raw != "" {
 		level = new(raw)
 	}
+
 	var scope *string
+
 	if raw, ok := claims.Scopes.(string); ok {
 		for part := range strings.SplitSeq(raw, " ") {
 			if part == "" || !strings.HasPrefix(part, "sync:") {
 				continue
 			}
+
 			scope = new(part)
+
 			break
 		}
 	}
+
 	return &Plan{Level: level, SyncScope: scope}
 }
 
@@ -118,9 +131,11 @@ func IsUsable(expiry, heldSince *time.Time, moment time.Time) bool {
 	if expiry != nil {
 		return expiry.Sub(moment) > ExpiryMargin
 	}
+
 	if heldSince == nil {
 		return false
 	}
+
 	return moment.Sub(*heldSince) < UserTokenLifetime
 }
 
@@ -131,5 +146,6 @@ func IsFresh(token string, moment time.Time) bool {
 	if expiry == nil {
 		return false
 	}
+
 	return expiry.Sub(moment) > ExpiryMargin
 }

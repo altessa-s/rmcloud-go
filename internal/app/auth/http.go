@@ -18,6 +18,7 @@ import (
 	"github.com/altessa-s/rmcloud-go/internal/port"
 )
 
+// post sends a POST with the retry policy and returns the response body. Statuses are mapped to the unauthorized and badRequest errors.
 func (p *Provider) post(ctx context.Context, dest url.URL, header port.Header, body []byte, unauthorized, badRequest domain.Error) ([]byte, error) {
 	return retry.Run(ctx, p.retries, func(ctx context.Context) ([]byte, error) {
 		req := port.Request{
@@ -26,17 +27,21 @@ func (p *Provider) post(ctx context.Context, dest url.URL, header port.Header, b
 			Header: header,
 			Body:   body,
 		}
+
 		resp, err := p.trip.RoundTrip(ctx, req)
 		if err != nil {
 			return nil, err
 		}
+
 		failure := domain.FromHTTP(resp.Status, req.URL.String(), resp.Header.Get("Retry-After"), resp.Body, unauthorized)
 		if failure == nil {
 			return resp.Body, nil
 		}
+
 		if status, ok := errors.AsType[*domain.HTTPError](failure); ok && status.Status == domain.StatusBadRequest && badRequest != nil {
 			return nil, badRequest
 		}
+
 		return nil, failure
 	})
 }
@@ -47,23 +52,29 @@ func (p *Provider) headers(device redacted.RedactedString, jsonBody bool) port.H
 	if p.userAgent != "" {
 		h[domain.HeaderUserAgent] = []string{p.userAgent}
 	}
+
 	if device != "" {
 		h[domain.HeaderAuthorization] = []string{"Bearer " + device.Expose()}
 	}
+
 	if jsonBody {
 		h["Content-Type"] = []string{domain.ContentTypeJSON}
 	}
+
 	return h
 }
 
+// bearerToken returns the body as a token, or a malformed-response error naming what when it is empty or not UTF-8.
 func bearerToken(body []byte, what string) (redacted.RedactedString, error) {
 	if !utf8.Valid(body) {
 		return "", domain.MalformedResponse(what + " is empty or not UTF-8")
 	}
+
 	token := strings.TrimSpace(string(body))
 	if token == "" {
 		return "", domain.MalformedResponse(what + " is empty or not UTF-8")
 	}
+
 	return redacted.RedactedString(token), nil
 }
 

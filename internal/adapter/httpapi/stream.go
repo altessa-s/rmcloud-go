@@ -24,26 +24,34 @@ var errTooBig = errors.New("httpapi: response exceeds the ceiling")
 // actually written.
 func copyLimited(dst io.Writer, src io.Reader, limit int64, onWrite func(int64)) (int64, error) {
 	buf := make([]byte, 32<<10)
+
 	var written int64
+
 	for {
 		nr, er := src.Read(buf)
 		if nr > 0 {
 			toWrite := int(min(int64(nr), max(limit-written, 0)))
+
 			var ew error
+
 			written, ew = writeChunk(dst, buf[:toWrite], written, onWrite)
 			if ew != nil {
 				return written, ew
 			}
+
 			if extra := nr - toWrite; extra > 0 {
 				return min(written+int64(extra), limit+1), errTooBig
 			}
 		}
+
 		if er != nil {
 			if errors.Is(er, io.EOF) {
 				return written, nil
 			}
+
 			return written, er
 		}
+
 		if nr == 0 {
 			return written, io.ErrNoProgress
 		}
@@ -56,6 +64,7 @@ func writeChunk(dst io.Writer, chunk []byte, written int64, onWrite func(int64))
 	if len(chunk) == 0 {
 		return written, nil
 	}
+
 	nw, ew := dst.Write(chunk)
 	if nw > 0 {
 		written += int64(nw)
@@ -63,12 +72,15 @@ func writeChunk(dst io.Writer, chunk []byte, written int64, onWrite func(int64))
 			onWrite(written)
 		}
 	}
+
 	if ew != nil {
 		return written, ew
 	}
+
 	if nw != len(chunk) {
 		return written, io.ErrShortWrite
 	}
+
 	return written, nil
 }
 
@@ -94,27 +106,33 @@ func readLimited(src io.Reader, limit, sizeHint int64) ([]byte, error) {
 		// One byte past the hint lets the closing EOF arrive without a grow.
 		initial = min(sizeHint, limit) + 1
 	}
+
 	buf := make([]byte, 0, initial)
 	// A full buffer reads into probe first, so the EOF after a body that
 	// filled it exactly costs no doubling.
 	var probe []byte
+
 	for {
 		full := len(buf) == cap(buf)
 		dst := buf[len(buf):cap(buf)]
+
 		if full {
 			if probe == nil {
 				probe = make([]byte, minRead)
 			}
+
 			dst = probe
 		}
 		// Never read further than one byte past the ceiling.
 		if room := limit + 1 - int64(len(buf)); int64(len(dst)) > room {
 			dst = dst[:room]
 		}
+
 		nr, er := src.Read(dst)
 		if int64(nr) > limit-int64(len(buf)) {
 			return nil, errTooBig
 		}
+
 		if full && nr > 0 {
 			// Exactly double: append's growth overshoots, and a body that
 			// is a power of two then needs one more doubling for its EOF.
@@ -125,12 +143,15 @@ func readLimited(src io.Reader, limit, sizeHint int64) ([]byte, error) {
 		} else {
 			buf = buf[:len(buf)+nr]
 		}
+
 		if er != nil {
 			if errors.Is(er, io.EOF) {
 				return buf, nil
 			}
+
 			return buf, er
 		}
+
 		if nr == 0 {
 			return buf, io.ErrNoProgress
 		}

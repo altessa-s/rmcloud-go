@@ -13,8 +13,11 @@ import (
 	"github.com/altessa-s/rmcloud-go/internal/domaintest"
 )
 
+// TestSameError pins that SameError matches sentinels, wrapped errors and equal payloads behind different pointers,
+// and rejects other sentinels, other payloads, other types, plain errors, nil and joined errors.
 func TestSameError(t *testing.T) {
 	mismatch := &domain.HashMismatchError{Expected: "aa", Actual: "bb"}
+
 	cases := []struct {
 		name string
 		err  error
@@ -41,6 +44,8 @@ func TestSameError(t *testing.T) {
 	}
 }
 
+// TestSameKind pins that SameKind matches errors of the same domain kind regardless of payload, also when wrapped,
+// and rejects other kinds, plain errors and nil on either side.
 func TestSameKind(t *testing.T) {
 	cases := []struct {
 		name string
