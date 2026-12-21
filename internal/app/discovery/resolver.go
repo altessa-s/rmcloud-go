@@ -78,7 +78,7 @@ func (r *Resolver) logger() *slog.Logger { return r.log }
 // Endpoints returns the hosts for this call. It does not fail and it does
 // not fetch discovery.
 func (r *Resolver) Endpoints(ctx context.Context) domain.Endpoints {
-	ep, _ := r.endpointsAndRegion(ctx)
+	ep, _ := r.endpointsAndRegion(ctx) // the region only vets a published socket, in Notifications
 	return ep
 }
 

@@ -18,7 +18,7 @@ import (
 func (c *Client) Root(ctx context.Context) (domain.Root, error) {
 	order := [2]domain.RootVersion{domain.RootV4, domain.RootV3}
 
-	preferred, _ := c.cachedVersion()
+	preferred, _ := c.cachedVersion() // none cached is "", which matches neither version: v4 is tried first
 	if preferred == domain.RootV3 {
 		order[0], order[1] = order[1], order[0]
 	}
