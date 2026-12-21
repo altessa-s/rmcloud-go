@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -388,7 +389,7 @@ func (c *itCloud) writeRoot(w http.ResponseWriter, r *http.Request) {
 
 	if body.Broadcast {
 		for _, conn := range conns {
-			_ = conn.Write(context.WithoutCancel(r.Context()), websocket.MessageText, []byte(itSyncComplete("doc-1", "Notes")))
+			_ = conn.Write(context.WithoutCancel(r.Context()), websocket.MessageText, []byte(itSyncComplete("doc-1", "Notes", gen)))
 		}
 	}
 
@@ -455,10 +456,12 @@ func (c *itCloud) dropSockets() int {
 	return len(conns)
 }
 
-// itSyncComplete returns the JSON text of a SyncComplete notification from the test device for document id named name.
-func itSyncComplete(id, name string) string {
+// itSyncComplete returns the JSON text of a SyncComplete notification from the test device for document id named name,
+// sent for the root write that made generation gen. The client ignores the generation field; a test reads it in the
+// raw frame to tell which write a notification came from.
+func itSyncComplete(id, name string, gen int64) string {
 	return `{"message":{"attributes":{"event":"SyncComplete","sourceDeviceID":"` + itDeviceID +
-		`","id":"` + id + `","vissibleName":"` + name + `"}},"subscription":"s"}`
+		`","id":"` + id + `","vissibleName":"` + name + `"}},"subscription":"s","generation":` + strconv.FormatInt(gen, 10) + `}`
 }
 
 // itUserToken is an unsigned user token valid for a day. nonce keeps two

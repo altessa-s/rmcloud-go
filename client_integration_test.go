@@ -853,16 +853,24 @@ func TestIntegration_NotificationsReconnectAfterServerClose(t *testing.T) {
 		t.Fatalf("%#v", ev)
 	}
 
-	// Without broadcast, nothing is pushed.
+	// Without broadcast, nothing is pushed. A frame for that write would
+	// reach the socket before one for the broadcast write after it, so the
+	// first event to arrive comes from the broadcast write's generation.
 	hash, gen = cloud.root()
-	if _, err := c.PutRoot(t.Context(), hash, gen, rmcloud.Broadcast(false)); err != nil {
+
+	silent, err := c.PutRoot(t.Context(), hash, gen, rmcloud.Broadcast(false))
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	select {
-	case n := <-notes:
-		t.Fatalf("unexpected %#v", n)
-	case <-time.After(200 * time.Millisecond):
+	loud, err := c.PutRoot(t.Context(), hash, silent, rmcloud.Broadcast(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ev := nextNote(t, notes, rmcloud.NotificationEvent)
+	if !ev.SyncComplete || !strings.Contains(string(ev.Frame), `"generation":`+strconv.FormatInt(loud, 10)+`}`) {
+		t.Fatalf("the first event after the silent write %d is %s, not the broadcast of %d", silent, ev.Frame, loud)
 	}
 
 	c.StopNotifications()
