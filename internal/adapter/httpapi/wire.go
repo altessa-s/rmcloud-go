@@ -107,25 +107,20 @@ func (w *wire) sent(method string, u *url.URL, header http.Header, body []byte, 
 		return
 	}
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	w.emit(func(b *strings.Builder) {
+		if !w.announced {
+			w.announced = true
+			fmt.Fprintf(b, "wire log on (%s): credentials are masked, query strings dropped\n", w.level)
 
-	var b strings.Builder
-
-	if !w.announced {
-		w.announced = true
-		fmt.Fprintf(&b, "wire log on (%s): credentials are masked, query strings dropped\n", w.level)
-
-		if w.level == LevelBodies {
-			b.WriteString("wire log: bodies include document names and the shape of the library\n")
+			if w.level == LevelBodies {
+				b.WriteString("wire log: bodies include document names and the shape of the library\n")
+			}
 		}
-	}
 
-	method = methodOrGET(method)
-	fmt.Fprintf(&b, "→ %s %s\n", method, safeURL(u))
-	writeHeaders(&b, "→", header)
-	writeBody(&b, "→", u, header, body, false, 0, skipBody, w.level)
-	_, _ = w.writer.Write([]byte(b.String()))
+		fmt.Fprintf(b, "→ %s %s\n", methodOrGET(method), safeURL(u))
+		writeHeaders(b, "→", header)
+		writeBody(b, "→", u, header, body, false, 0, skipBody, w.level)
+	})
 }
 
 // received logs a response, with its body unless the body went into a file.
@@ -158,14 +153,11 @@ func (w *wire) oversized(status int, method string, u *url.URL, header http.Head
 
 // response writes one logged response, building its body text under the lock.
 func (w *wire) response(status int, method string, u *url.URL, header http.Header, body func(*strings.Builder)) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "← %d %s %s\n", status, methodOrGET(method), safeURL(u))
-	writeHeaders(&b, "←", header)
-	body(&b)
-	_, _ = w.writer.Write([]byte(b.String()))
+	w.emit(func(b *strings.Builder) {
+		fmt.Fprintf(b, "← %d %s %s\n", status, methodOrGET(method), safeURL(u))
+		writeHeaders(b, "←", header)
+		body(b)
+	})
 }
 
 // failed logs a call that ended in a transport error.
@@ -174,12 +166,9 @@ func (w *wire) failed(method string, u *url.URL, errText string) {
 		return
 	}
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "←! %s %s — %s\n", methodOrGET(method), safeURL(u), errText)
-	_, _ = w.writer.Write([]byte(b.String()))
+	w.emit(func(b *strings.Builder) {
+		fmt.Fprintf(b, "←! %s %s — %s\n", methodOrGET(method), safeURL(u), errText)
+	})
 }
 
 // redirected logs a redirect to u.
@@ -188,11 +177,19 @@ func (w *wire) redirected(status int, u *url.URL) {
 		return
 	}
 
+	w.emit(func(b *strings.Builder) { fmt.Fprintf(b, "→→ %d redirect to %s\n", status, safeURL(u)) })
+}
+
+// emit builds one entry of the log with build while it holds the lock, so
+// that build may read and set the wire's state and entries from concurrent
+// calls never interleave, and writes the entry with a single Write.
+func (w *wire) emit(build func(*strings.Builder)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "→→ %d redirect to %s\n", status, safeURL(u))
+
+	build(&b)
 	_, _ = w.writer.Write([]byte(b.String()))
 }
 
