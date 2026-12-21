@@ -2,6 +2,7 @@
 # Copyright 2026 ALTESSA SOLUTIONS INC.
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
+
 # Fail the build when a protocol package falls below the coverage threshold.
 #
 # Usage: coverage-gate.sh [coverage-profile]
@@ -29,7 +30,9 @@ if [[ ! -f "$CONFIG" ]]; then
     exit 1
 fi
 
-MODULE=$(go list -m)
+# In workspace mode, go list -m names every workspace module. Select the
+# current package's module so the gate still checks this repository's profile.
+MODULE=$(go list -f '{{.Module.Path}}' .)
 
 THRESHOLD=$(awk -F':[[:space:]]*' '/^threshold:/ { print $2; exit }' "$CONFIG")
 if [[ -z "$THRESHOLD" ]]; then
