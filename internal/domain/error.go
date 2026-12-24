@@ -78,8 +78,10 @@ type Error interface {
 // errors.Is matches them by identity.
 type sentinel Kind
 
+// Kind returns the kind the sentinel stands for.
 func (s sentinel) Kind() Kind { return Kind(s) }
 
+// Error returns the message of the sentinel.
 func (s sentinel) Error() string {
 	switch Kind(s) {
 	case KindNotRegistered:
@@ -210,47 +212,62 @@ func (*NothingToAskError) Kind() Kind { return KindNothingToAsk }
 // Kind implements [Error].
 func (*OversizedResponseError) Kind() Kind { return KindOversizedResponse }
 
+// Error returns the message of the error.
 func (e *UnsupportedSchemaError) Error() string {
 	return fmt.Sprintf("rmcloud: unsupported schema %q", e.Schema)
 }
 
+// Error returns the message of the error.
 func (e *MalformedIndexError) Error() string { return "rmcloud: malformed index: " + e.Reason }
 
+// Error returns the message of the error.
 func (e *MalformedResponseError) Error() string { return "rmcloud: malformed response: " + e.What }
 
+// Error returns the message of the error.
 func (e *HashMismatchError) Error() string {
 	return fmt.Sprintf("rmcloud: hash mismatch: expected %s, got %s", e.Expected, e.Actual)
 }
 
+// Error returns the message of the error.
 func (e *MissingHashError) Error() string { return "rmcloud: missing hash for " + e.Name }
 
+// Error returns the message of the error.
 func (e *RateLimitedError) Error() string {
 	if !e.HasRetryAfter {
 		return "rmcloud: rate limited"
 	}
+
 	return "rmcloud: rate limited, retry after " + e.RetryAfter.String()
 }
 
+// Error returns the message of the error.
 func (e *NotOnThisPlanError) Error() string { return "rmcloud: not on this plan: " + e.Detail }
 
+// Error returns the message of the error.
 func (e *RootConflictError) Error() string {
 	return fmt.Sprintf("rmcloud: root conflict: %d", e.Status)
 }
 
+// Error returns the message of the error.
 func (e *HTTPError) Error() string { return fmt.Sprintf("rmcloud: http %d %s", e.Status, e.Path) }
 
+// Error returns the message of the error.
 func (e *WriteRejectedError) Error() string {
 	return fmt.Sprintf("rmcloud: write rejected: %d %s", e.Status, e.Detail)
 }
 
+// Error returns the message of the error.
 func (e *TransportError) Error() string { return "rmcloud: transport: " + string(e.Reason) }
 
+// Error returns the message of the error.
 func (e *UnsupportedPlatformError) Error() string {
 	return "rmcloud: unsupported on this platform: " + e.What
 }
 
+// Error returns the message of the error.
 func (e *NothingToAskError) Error() string { return "rmcloud: nothing to ask: " + e.Call }
 
+// Error returns the message of the error.
 func (e *OversizedResponseError) Error() string {
 	return fmt.Sprintf("rmcloud: oversized response: %d bytes over limit %d", e.Bytes, e.Limit)
 }
@@ -284,6 +301,7 @@ func RateLimited(retryAfter *time.Duration) *RateLimitedError {
 	if retryAfter == nil {
 		return &RateLimitedError{}
 	}
+
 	return &RateLimitedError{RetryAfter: *retryAfter, HasRetryAfter: true}
 }
 

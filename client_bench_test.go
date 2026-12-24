@@ -35,18 +35,23 @@ type benchCloud struct {
 	blobHash  string
 }
 
+// newBenchCloud builds a benchCloud whose root index lists entries documents and which serves one blob of blobSize bytes of "x".
 func newBenchCloud(entries, blobSize int) *benchCloud {
 	var b strings.Builder
 	b.WriteString("3\n")
+
 	for i := range entries {
 		hash := rmcloud.BlobHash(fmt.Appendf(nil, "doc-%d", i))
 		fmt.Fprintf(&b, "%s:80000000:doc-%d:2:%d\n", hash, i, 1024*(i+1))
 	}
+
 	index := []byte(b.String())
 	blob := bytes.Repeat([]byte("x"), blobSize)
+
 	return &benchCloud{index: index, indexHash: rmcloud.BlobHash(index), blob: blob, blobHash: rmcloud.BlobHash(blob)}
 }
 
+// ServeHTTP serves the root pointer, the index and the blob under /sync, and answers 404 for any other path.
 func (s *benchCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/sync/v4/root":
@@ -66,17 +71,21 @@ func (s *benchCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // stays fresh, so no call in the loop buys a token.
 func benchClient(b *testing.B, cloud *benchCloud) *rmcloud.Client {
 	b.Helper()
+
 	srv := httptest.NewServer(cloud)
+
 	u, err := url.Parse(srv.URL)
 	if err != nil {
 		b.Fatal(err)
 	}
+
 	enc := base64.RawURLEncoding.EncodeToString
 	payload := fmt.Sprintf(`{"exp":%d,"level":"connect","device-id":"device-1","scopes":"sync:full"}`,
 		time.Now().Add(24*time.Hour).Unix())
 	store := newMemStore()
 	store.m[rmcloud.SecretDeviceToken] = "device-token"
 	store.m[rmcloud.SecretUserToken] = enc([]byte(`{"alg":"none"}`)) + "." + enc([]byte(payload)) + "." + enc([]byte("sig"))
+
 	c, err := rmcloud.New(store,
 		rmcloud.WithResolver(nil),
 		rmcloud.WithEndpoints(rmcloud.Endpoints{AuthHost: *u, SyncHost: *u}),
@@ -86,14 +95,17 @@ func benchClient(b *testing.B, cloud *benchCloud) *rmcloud.Client {
 		srv.Close()
 		b.Fatal(err)
 	}
+
 	b.Cleanup(func() {
 		c.StopNotifications()
 		_ = c.Close()
 		srv.Close()
 	})
+
 	return c
 }
 
+// BenchmarkClientRootIndex times Client.RootIndex, a root fetch plus the index download and parse, against a loopback cloud with 10 and 1000 entries.
 func BenchmarkClientRootIndex(b *testing.B) {
 	for _, n := range []int{10, 1000} {
 		b.Run(fmt.Sprintf("entries=%d", n), func(b *testing.B) {
@@ -102,17 +114,20 @@ func BenchmarkClientRootIndex(b *testing.B) {
 			ctx := b.Context()
 			b.ReportAllocs()
 			b.SetBytes(int64(len(cloud.index)))
+
 			for b.Loop() {
 				_, ix, err := c.RootIndex(ctx)
 				if err != nil {
 					b.Fatal(err)
 				}
+
 				sinkBenchIndex = ix
 			}
 		})
 	}
 }
 
+// BenchmarkClientBlob times Client.Blob for a blob of 1 KiB and of 1 MiB from a loopback cloud.
 func BenchmarkClientBlob(b *testing.B) {
 	for _, size := range []int{1 << 10, 1 << 20} {
 		b.Run(fmt.Sprintf("bytes=%d", size), func(b *testing.B) {
@@ -121,11 +136,13 @@ func BenchmarkClientBlob(b *testing.B) {
 			ctx := b.Context()
 			b.ReportAllocs()
 			b.SetBytes(int64(size))
+
 			for b.Loop() {
 				blob, err := c.Blob(ctx, cloud.blobHash, "page.rm")
 				if err != nil {
 					b.Fatal(err)
 				}
+
 				sinkBenchBlob = blob
 			}
 		})

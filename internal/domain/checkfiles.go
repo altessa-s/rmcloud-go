@@ -18,6 +18,7 @@ type checkFilesRequest struct {
 	Files []string `json:"files"`
 }
 
+// checkFilesWire is the response body of the check-files call.
 type checkFilesWire struct {
 	MissingFiles *[]string `json:"missingFiles"`
 }
@@ -29,11 +30,13 @@ func CheckFilesBody(hashes []string) ([]byte, error) {
 	if len(hashes) == 0 {
 		return nil, NothingToAsk(CheckFilesCall)
 	}
+
 	for _, hash := range hashes {
 		if !IsHash(hash) {
 			return nil, MissingHash(CheckFilesCall)
 		}
 	}
+
 	return json.Marshal(checkFilesRequest{Files: hashes})
 }
 
@@ -46,17 +49,21 @@ func ParseMissingFiles(data []byte, asked []string) ([]string, error) {
 	if err := json.Unmarshal(data, &wire); err != nil || wire.MissingFiles == nil {
 		return nil, MalformedResponse("check-files response")
 	}
+
 	byLower := make(map[string]string, len(asked))
 	for _, hash := range asked {
 		byLower[strings.ToLower(hash)] = hash
 	}
+
 	missing := make([]string, 0, len(*wire.MissingFiles))
 	for _, hash := range *wire.MissingFiles {
 		original, ok := byLower[strings.ToLower(hash)]
 		if !ok {
 			return nil, MalformedResponse("check-files response names a hash that was not asked about")
 		}
+
 		missing = append(missing, original)
 	}
+
 	return missing, nil
 }

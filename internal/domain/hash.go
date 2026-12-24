@@ -25,6 +25,7 @@ func IsHash(s string) bool {
 	if s == "" {
 		return false
 	}
+
 	for _, r := range s {
 		switch {
 		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
@@ -32,6 +33,7 @@ func IsHash(s string) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -50,21 +52,27 @@ func (d Digest) GoogHash() string { return GoogHashSum(d.CRC32C) }
 // the first, and its error is returned as it is.
 func DigestReader(ctx context.Context, r io.Reader) (Digest, error) {
 	sha := sha256.New()
+
 	var crc uint32
+
 	table := castagnoli()
 	buf := make([]byte, HashChunk)
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return Digest{}, err
 		}
+
 		n, err := r.Read(buf)
 		if n > 0 {
 			_, _ = sha.Write(buf[:n])
 			crc = crc32.Update(crc, table, buf[:n])
 		}
+
 		if errors.Is(err, io.EOF) {
 			return Digest{SHA256: hex.EncodeToString(sha.Sum(nil)), CRC32C: crc}, nil
 		}
+
 		if err != nil {
 			return Digest{}, err
 		}
@@ -79,13 +87,17 @@ func NodeHash(entries []Entry) (string, error) {
 	h := sha256.New()
 	// Reuse the decode buffer across children, including nonstandard hash lengths.
 	var raw []byte
+
 	for _, entry := range orderedEntries(entries) {
 		var err error
+
 		raw, err = hex.AppendDecode(raw[:0], []byte(entry.Hash))
 		if err != nil {
 			return "", MalformedIndex(entry.Line(), "hash is not hex")
 		}
+
 		_, _ = h.Write(raw)
 	}
+
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

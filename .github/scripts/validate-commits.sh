@@ -2,6 +2,7 @@
 # Copyright 2026 ALTESSA SOLUTIONS INC.
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
+
 # Validate full messages of every commit in the requested range.
 set -euo pipefail
 repo_dir=$(git rev-parse --show-toplevel)

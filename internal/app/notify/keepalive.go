@@ -19,15 +19,21 @@ func (s *Stream) keepAlive(ctx context.Context, sock port.Socket) {
 		if err := s.clock.Sleep(ctx, s.pingInterval); err != nil || ctx.Err() != nil {
 			return
 		}
+
 		pctx, cancel := context.WithTimeout(ctx, s.pingTimeout)
 		err := sock.Ping(pctx)
+
 		cancel()
+
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
+
 			s.logger().Debug("notification socket did not answer a ping", "err", err)
+
 			_ = sock.Abort()
+
 			return
 		}
 	}

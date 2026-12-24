@@ -30,6 +30,7 @@ func ParseRoot(data []byte) (Root, RootAdvisory, error) {
 	if err := json.Unmarshal(data, &wire); err != nil || wire.Hash == nil || wire.Generation == nil {
 		return Root{}, RootAdvisory{}, MalformedResponse("root response")
 	}
+
 	adv := RootAdvisory{
 		SchemaVersion:          wire.SchemaVersion,
 		DeletedImmutableAction: wire.DeletedImmutableAction,
@@ -40,5 +41,6 @@ func ParseRoot(data []byte) (Root, RootAdvisory, error) {
 	if wire.MissingHashes != nil {
 		adv.MissingHashes = new(len(*wire.MissingHashes))
 	}
+
 	return Root{Hash: *wire.Hash, Generation: *wire.Generation}, adv, nil
 }

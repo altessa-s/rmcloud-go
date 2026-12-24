@@ -44,9 +44,11 @@ func (p Policy) Retries(e domain.Error) bool {
 	if e == nil {
 		return false
 	}
+
 	if p.Retryable != nil {
 		return p.Retryable(e)
 	}
+
 	return ShouldRetry(e)
 }
 
@@ -66,6 +68,7 @@ func Default() Policy {
 		ceiling    = 20 * time.Second
 		jitter     = 0.2
 	)
+
 	return Policy{
 		MaxAttempts: attempts,
 		BaseDelay:   base,
@@ -114,10 +117,12 @@ func (p Policy) backoff() coreretry.NextDelayFunc {
 		coreretry.WithExponentialJitter(p.Jitter),
 		coreretry.WithExponentialMaxDelay(p.MaxDelay),
 	)
+
 	return func(attempt int, err error) time.Duration {
 		if limited, ok := errors.AsType[*domain.RateLimitedError](err); ok && limited.HasRetryAfter && limited.RetryAfter > 0 {
 			return min(limited.RetryAfter, p.MaxDelay)
 		}
+
 		return grow(attempt, err)
 	}
 }

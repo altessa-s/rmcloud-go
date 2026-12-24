@@ -19,6 +19,7 @@ func errnoCode(err error) (int, bool) {
 	if !ok {
 		return 0, false
 	}
+
 	switch errno { //nolint:exhaustive // only the connected-socket failures have a code
 	case syscall.ECONNREFUSED:
 		return wsaConnRefused, true

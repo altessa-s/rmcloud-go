@@ -93,9 +93,11 @@ func (c *Client) deliver(sig port.Signal) {
 	if !ok {
 		return
 	}
+
 	c.mu.Lock()
 	on := c.onNote
 	c.mu.Unlock()
+
 	if on != nil {
 		on(note)
 	}
@@ -108,6 +110,7 @@ func notificationOf(sig port.Signal) (Notification, bool) {
 		return Notification{Kind: NotificationConnected}, true
 	case port.SignalEvent:
 		ev := sig.Event
+
 		return Notification{
 			Kind:           NotificationEvent,
 			SyncComplete:   ev.IsSyncComplete(),
@@ -132,5 +135,6 @@ func frameBytes(f port.Frame) []byte {
 	if f.Textual {
 		return []byte(f.Text)
 	}
+
 	return f.Binary
 }

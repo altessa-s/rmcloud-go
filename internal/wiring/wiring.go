@@ -78,6 +78,7 @@ func Build(cfg Config) Parts {
 	if !discovering {
 		httpOpts = append(httpOpts, httpapi.WithoutSSRFProtection())
 	}
+
 	trip := httpapi.New(httpOpts...)
 	pools := &transports{Transport: trip}
 
@@ -109,18 +110,21 @@ func Build(cfg Config) Parts {
 		syncstore.WithUserAgent(cfg.UserAgent),
 		syncstore.WithLogger(cfg.Logger),
 	)
+
 	socket := cfg.RoundTripper
 	if socket == nil {
 		pooled := httpapi.Pooled(cfg.RootCAs)
 		pools.other = append(pools.other, pooled)
 		socket = pooled
 	}
+
 	stream := notify.New(
 		hosts, account, ws.Dialer{Transport: socket}, clk,
 		cfg.OnSignal,
 		notify.WithUserAgent(cfg.UserAgent),
 		notify.WithLogger(cfg.Logger),
 	)
+
 	return Parts{Store: store, Account: account, Stream: stream, Transport: pools}
 }
 
@@ -133,17 +137,21 @@ func DefaultUserAgent() string {
 	if version := fs.HostVersion(); version != "" {
 		return domain.UserAgent(version)
 	}
+
 	return ""
 }
 
+// transports closes the idle connections of the main transport and of the others that discovery and the socket dial use.
 // Discovery requests and refused socket upgrades can both leave idle HTTP connections.
 type transports struct {
 	*httpapi.Transport
 	other []port.IdleCloser
 }
 
+// CloseIdleConnections closes the idle connections of every transport.
 func (t *transports) CloseIdleConnections() {
 	t.Transport.CloseIdleConnections()
+
 	for _, pool := range t.other {
 		pool.CloseIdleConnections()
 	}

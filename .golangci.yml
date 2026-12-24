@@ -44,7 +44,18 @@ linters:
     - dupl
     - gocyclo
     - gocognit
+    - godoclint
+    - wsl_v5
   settings:
+    godoclint:
+      default: none
+      enable: [require-doc, start-with-name]
+      options:
+        require-doc:
+          ignore-exported: false
+          ignore-unexported: false
+        start-with-name:
+          include-unexported: true
     lll:
       line-length: 156
     gocyclo:
@@ -238,8 +249,44 @@ linters:
         - ch chan
   exclusions:
     generated: lax
-    paths:
-      - ".*_test\\.go"
+    rules:
+      # Tests keep the documentation, spacing and whitespace rules and skip the rest.
+      - path: _test\.go
+        linters:
+          - bidichk
+          - bodyclose
+          - contextcheck
+          - dogsled
+          - errcheck
+          - prealloc
+          - mnd
+          - unconvert
+          - asciicheck
+          - exhaustive
+          - copyloopvar
+          - modernize
+          - depguard
+          - forbidigo
+          - gochecknoglobals
+          - gochecknoinits
+          - goconst
+          - gocritic
+          - godox
+          - goprintffuncname
+          - govet
+          - unused
+          - lll
+          - makezero
+          - misspell
+          - nilnil
+          - noctx
+          - staticcheck
+          - predeclared
+          - unparam
+          - ineffassign
+          - dupl
+          - gocyclo
+          - gocognit
 
 formatters:
   enable:

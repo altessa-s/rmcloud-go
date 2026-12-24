@@ -48,12 +48,15 @@ func Production() Endpoints {
 // credentials.
 func FromEnvironment(env map[string]string) (Endpoints, error) {
 	endpoints := Production()
+
 	var errs []error
+
 	apply := func(name string, set func(url.URL)) {
 		u, ok, err := hostOverride(name, env[name])
 		if err != nil {
 			errs = append(errs, err)
 		}
+
 		if ok {
 			set(u)
 		}
@@ -64,6 +67,7 @@ func FromEnvironment(env map[string]string) (Endpoints, error) {
 	})
 	apply("RMCLOUD_AUTH_HOST", func(u url.URL) { endpoints.AuthHost = u })
 	apply("RMCLOUD_SYNC_HOST", func(u url.URL) { endpoints.SyncHost = u })
+
 	return endpoints, errors.Join(errs...)
 }
 
@@ -76,16 +80,20 @@ func hostOverride(name, value string) (url.URL, bool, error) {
 	if value == "" {
 		return url.URL{}, false, nil
 	}
+
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Scheme == "" || parsed.Hostname() == "" {
 		return url.URL{}, false, fmt.Errorf("rmcloud: ignoring %s: not a URL", name)
 	}
+
 	scheme := strings.ToLower(parsed.Scheme)
 	host := strings.ToLower(parsed.Hostname())
+
 	loopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
 	if scheme == "https" || (scheme == "http" && loopback) {
 		return *parsed, true, nil
 	}
+
 	return url.URL{}, false, fmt.Errorf("rmcloud: ignoring %s for host %s: only HTTPS, or HTTP on the loopback", name, host)
 }
 
@@ -156,15 +164,18 @@ func NotificationsOn(host url.URL) url.URL {
 // refused: the value becomes a hostname this client sends a bearer token to.
 func Tectonic(region string) (url.URL, bool) {
 	label := strings.ToLower(region)
+
 	n := utf8.RuneCountInString(label)
 	if n < 2 || n > 8 {
 		return url.URL{}, false
 	}
+
 	for _, r := range label {
 		if r < 'a' || r > 'z' {
 			return url.URL{}, false
 		}
 	}
+
 	return mustURL("https://" + label + ".tectonic.remarkable.com"), true
 }
 
@@ -176,13 +187,16 @@ func Tectonic(region string) (url.URL, bool) {
 // name we accepted.
 func TrustedHost(value string) (url.URL, bool) {
 	name := strings.ToLower(strings.TrimSpace(value))
+
 	n := utf8.RuneCountInString(name)
 	if n < 1 || n > 253 {
 		return url.URL{}, false
 	}
+
 	if strings.ContainsAny(name, "/:@") {
 		return url.URL{}, false
 	}
+
 	for _, r := range name {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '-':
@@ -190,13 +204,16 @@ func TrustedHost(value string) (url.URL, bool) {
 			return url.URL{}, false
 		}
 	}
+
 	if !strings.HasSuffix(name, ".remarkable.com") && !strings.HasSuffix(name, ".remarkable.engineering") {
 		return url.URL{}, false
 	}
+
 	parsed, err := url.Parse("https://" + name)
 	if err != nil || parsed.Hostname() != name {
 		return url.URL{}, false
 	}
+
 	return *parsed, true
 }
 
@@ -205,6 +222,7 @@ func RegistrationPage() url.URL {
 	return mustURL("https://my.remarkable.com/device/desktop/connect")
 }
 
+// joinPath returns base with elem appended to its path.
 func joinPath(base url.URL, elem ...string) url.URL {
 	// JoinPath treats an empty path as relative and drops the leading slash.
 	// A host with no path is still an absolute URL, and RequestURI needs the slash.
@@ -213,13 +231,16 @@ func joinPath(base url.URL, elem ...string) url.URL {
 	}
 	// #nosec G125 -- every element is a constant or a hash checked by IsHash.
 	joined := base.JoinPath(elem...)
+
 	return *joined
 }
 
+// mustURL parses text as an absolute URL and panics when it is not one.
 func mustURL(text string) url.URL {
 	parsed, err := url.Parse(text)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		panic("rmcloud: not a URL: " + text)
 	}
+
 	return *parsed
 }

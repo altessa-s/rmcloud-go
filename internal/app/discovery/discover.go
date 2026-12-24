@@ -26,28 +26,35 @@ type discovered struct {
 	webapp        *url.URL
 }
 
+// noteDrift records that the web host of the discovery answer differs from the configured one.
 func (r *Resolver) noteDrift(webapp *url.URL) {
 	if webapp == nil {
 		return
 	}
+
 	host := webapp.Hostname()
 	if strings.EqualFold(host, r.configured.AuthHost.Hostname()) {
 		return
 	}
+
 	r.logger().Info("discovery publishes a different auth host", "host", host)
 }
 
+// chooseNotifications picks the notifications URL from a discovery answer for region, or nil when it has none.
 func chooseNotifications(answer *discovered, ep domain.Endpoints, region string) *url.URL {
 	if answer == nil || answer.notifications == nil {
 		return nil
 	}
+
 	host := answer.notifications.Hostname()
 	if strings.EqualFold(host, ep.SyncHost.Hostname()) {
 		return answer.notifications
 	}
+
 	if region != "" && strings.HasPrefix(strings.ToLower(host), strings.ToLower(region)+".") {
 		return answer.notifications
 	}
+
 	return nil
 }
 
@@ -59,6 +66,7 @@ func (r *Resolver) discover(ctx context.Context, loc url.URL) *discovered {
 	if answer, fresh := r.cached(loc); fresh {
 		return answer
 	}
+
 	answer, err := r.discovery.Do(ctx, loc.String(), func(work context.Context) (*discovered, error) {
 		if answer, fresh := r.cached(loc); fresh {
 			return answer, nil
@@ -66,24 +74,29 @@ func (r *Resolver) discover(ctx context.Context, loc url.URL) *discovered {
 		// Capture the time before the fetch. A clock that jumps while the
 		// call is on the wire must not make this result look fresh.
 		at := r.clock.Now()
+
 		answer, store := r.fetch(work, loc)
 		if !store {
 			return answer, nil
 		}
+
 		r.mu.Lock()
 		r.attempt = answer
 		r.attemptAt = at
 		r.attemptURL = loc
 		r.haveAttempt = true
 		r.mu.Unlock()
+
 		if answer != nil {
 			r.noteDrift(answer.webapp)
 		}
+
 		return answer, nil
 	})
 	if err != nil {
 		return nil
 	}
+
 	return answer
 }
 
@@ -91,9 +104,11 @@ func (r *Resolver) discover(ctx context.Context, loc url.URL) *discovered {
 func (r *Resolver) cached(loc url.URL) (*discovered, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	if r.haveAttempt && r.attemptURL == loc && r.clock.Now().Sub(r.attemptAt) < domain.DiscoveryTTL {
 		return r.attempt, true
 	}
+
 	return nil, false
 }
 
@@ -105,8 +120,10 @@ func (r *Resolver) fetch(ctx context.Context, loc url.URL) (answer *discovered, 
 	if r.trip == nil || ctx.Err() != nil {
 		return nil, false
 	}
+
 	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()
+
 	resp, err := r.trip.RoundTrip(ctx, port.Request{Method: domain.MethodGet, URL: loc})
 	if err != nil {
 		// Discovery is advice: the configured hosts still work. Say why it
@@ -114,6 +131,7 @@ func (r *Resolver) fetch(ctx context.Context, loc url.URL) (answer *discovered, 
 		r.logger().Debug("discovery did not answer; keeping the configured hosts", "err", err)
 		return nil, false
 	}
+
 	return interpret(resp.Body, resp.Status)
 }
 
@@ -123,20 +141,25 @@ func interpret(body []byte, status int) (*discovered, bool) {
 	if status != domain.StatusOK || len(body) > domain.DiscoveryLimit || len(body) == 0 {
 		return nil, true
 	}
+
 	return parseDiscovery(body)
 }
 
+// parseDiscovery decodes a discovery answer. The boolean is false when the answer has an unusable shape.
 func parseDiscovery(body []byte) (*discovered, bool) {
 	var obj map[string]string
 	if err := json.Unmarshal(body, &obj); err != nil || obj == nil {
 		return nil, true
 	}
+
 	d := &discovered{}
 	if u, ok := domain.TrustedHost(obj["notifications"]); ok {
 		d.notifications = new(u)
 	}
+
 	if u, ok := domain.TrustedHost(obj["webapp"]); ok {
 		d.webapp = new(u)
 	}
+
 	return d, true
 }

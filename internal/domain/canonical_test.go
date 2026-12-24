@@ -12,8 +12,12 @@ import (
 	coreerrors "github.com/altessa-s/go-atlas-core/errors"
 )
 
+// TestProtocolErrorsAreTheirCanonicalCoreError pins which go-atlas-core canonical error each retryable, missing, conflicting or precondition-failing
+// protocol error matches through errors.Is, that the other protocol errors match none, and that two sentinels with one canonical error do not match
+// each other.
 func TestProtocolErrorsAreTheirCanonicalCoreError(t *testing.T) {
 	t.Parallel()
+
 	for _, tc := range []struct {
 		err  Error
 		want error
@@ -35,6 +39,7 @@ func TestProtocolErrorsAreTheirCanonicalCoreError(t *testing.T) {
 			t.Errorf("%v is not %v", tc.err, tc.want)
 		}
 	}
+
 	for _, err := range []Error{
 		ErrUnauthorized, &HTTPError{Status: 400}, &WriteRejectedError{Status: 400}, &UnsupportedSchemaError{},
 		&MalformedIndexError{}, &MalformedResponseError{}, &HashMismatchError{}, &MissingHashError{},
@@ -46,6 +51,7 @@ func TestProtocolErrorsAreTheirCanonicalCoreError(t *testing.T) {
 			}
 		}
 	}
+
 	if errors.Is(ErrNotRegistered, ErrAccountWithoutTablet) {
 		t.Fatal("two sentinels sharing a canonical error match each other")
 	}

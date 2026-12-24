@@ -30,18 +30,23 @@ type rootUpdate struct {
 func (c *Client) Upload(ctx context.Context, data []byte, name, contentType string) (string, error) {
 	hash := domain.BlobHash(data)
 	goog := domain.GoogHash(data)
+
 	if contentType == "" {
 		contentType = domain.ContentType(name)
 	}
+
 	u := c.hosts.Endpoints(ctx).Blob(hash)
+
 	err := c.putBlob(ctx, u, name, func(token redacted.RedactedString) port.Request {
 		req := c.blobPut(token, name, contentType, goog, u)
 		req.Body = data
+
 		return req
 	}, c.transport.RoundTrip)
 	if err != nil {
 		return "", err
 	}
+
 	return hash, nil
 }
 
@@ -52,26 +57,32 @@ func (c *Client) UploadFile(ctx context.Context, path, name string, progress dom
 	if err != nil {
 		return "", err
 	}
+
 	hash, goog := digest.SHA256, digest.GoogHash()
 	contentType := domain.ContentType(name)
 	u := c.hosts.Endpoints(ctx).Blob(hash)
+
 	err = c.putBlob(ctx, u, name, func(token redacted.RedactedString) port.Request {
 		req := c.blobPut(token, name, contentType, goog, u)
 		req.File = path
 		req.Progress = progress
+
 		return req
 	}, c.transport.Upload)
 	if err != nil {
 		return "", err
 	}
+
 	return hash, nil
 }
 
+// blobPut returns the PUT request that stores one blob under u.
 func (c *Client) blobPut(token redacted.RedactedString, name, contentType, goog string, u url.URL) port.Request {
 	req := c.authorizedRequest(token, name, u)
 	req.Method = domain.MethodPut
 	req.Header[domain.HeaderGoogHash] = []string{goog}
 	req.Header["Content-Type"] = []string{contentType}
+
 	return req
 }
 
@@ -87,12 +98,15 @@ func (c *Client) putBlob(
 			if err != nil {
 				return struct{}{}, err
 			}
+
 			if err := checkWrite(name, u, resp); err != nil {
 				return struct{}{}, err
 			}
+
 			return struct{}{}, nil
 		})
 	})
+
 	return err
 }
 
@@ -107,6 +121,7 @@ func (c *Client) putBlob(
 // own unauthorized refresh.
 func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, broadcast bool) (int64, error) {
 	u := c.hosts.Endpoints(ctx).RootWrite()
+
 	body, err := json.Marshal(rootUpdate{
 		Broadcast:  broadcast,
 		Generation: generation,
@@ -115,18 +130,22 @@ func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, bro
 	if err != nil {
 		return 0, err
 	}
+
 	written, err := retry.Run(ctx, c.rootRetries, func(ctx context.Context) (int64, error) {
 		return c.putRootOnce(ctx, u, body)
 	})
+
 	lost, ok := errors.AsType[*lostAnswerError](err)
 	if !ok {
 		return written, err
 	}
+
 	if ctx.Err() == nil {
 		if root, readErr := c.Root(ctx); readErr == nil && root.Hash == hash && root.Generation > generation {
 			return root.Generation, nil
 		}
 	}
+
 	return written, lost.err
 }
 
@@ -137,8 +156,10 @@ func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, bro
 // in front of the service sends when the service did not answer it.
 type lostAnswerError struct{ err error }
 
+// Error returns the text of the wrapped error.
 func (e *lostAnswerError) Error() string { return e.err.Error() }
 
+// Unwrap returns the wrapped error.
 func (e *lostAnswerError) Unwrap() error { return e.err }
 
 // mayHaveLeft reports a transport error that may have come after the
@@ -156,36 +177,46 @@ func mayHaveLeft(err error) bool {
 			return true
 		}
 	}
+
 	kind, ok := domain.KindOf(err)
+
 	return !ok || kind == domain.KindTransport
 }
 
+// putRootOnce sends the new root once, refreshing the token if the server rejects it, and returns the number of bytes written.
 func (c *Client) putRootOnce(ctx context.Context, u url.URL, body []byte) (int64, error) {
 	return c.withReauth(ctx, func(ctx context.Context, token redacted.RedactedString) (int64, error) {
 		req := c.authorizedRequest(token, domain.RootHashName, u)
 		req.Method = domain.MethodPut
 		req.Header["Content-Type"] = []string{domain.ContentTypeJSON}
 		req.Body = body
+
 		resp, err := c.transport.RoundTrip(ctx, req)
 		if err != nil {
 			if mayHaveLeft(err) {
 				return 0, &lostAnswerError{err: err}
 			}
+
 			return 0, err
 		}
+
 		if resp.Status == domain.StatusConflict || resp.Status == domain.StatusPreconditionFailed {
 			return 0, domain.RootConflict(resp.Status)
 		}
+
 		if resp.Status == domain.StatusBadGateway || resp.Status == domain.StatusGatewayTimeout {
 			return 0, &lostAnswerError{err: checkWrite(domain.RootHashName, u, resp)}
 		}
+
 		if rejected := checkWrite(domain.RootHashName, u, resp); rejected != nil {
 			return 0, rejected
 		}
+
 		root, _, err := domain.ParseRoot(resp.Body)
 		if err != nil {
 			return 0, &lostAnswerError{err: err}
 		}
+
 		return root.Generation, nil
 	})
 }

@@ -2,6 +2,7 @@
 # Copyright 2026 ALTESSA SOLUTIONS INC.
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
+
 # Compare the benchmarks of HEAD against a base ref and fail on a regression.
 #
 # Usage: bench-regression.sh BASE_REF

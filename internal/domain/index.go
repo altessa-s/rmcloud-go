@@ -66,17 +66,22 @@ const (
 // it stands.
 func (e Entry) FileName() string {
 	var last string
+
 	found := false
+
 	for part := range strings.SplitSeq(e.DocumentID, "/") {
 		if part == "" {
 			continue
 		}
+
 		last = part
 		found = true
 	}
+
 	if !found {
 		return e.DocumentID
 	}
+
 	return last
 }
 
@@ -86,6 +91,7 @@ func (e Entry) FileName() string {
 func (e Entry) FileExtension() string {
 	name := e.FileName()
 	_, ext, _ := strings.CutLast(name, ".")
+
 	return ext
 }
 
@@ -95,6 +101,7 @@ func (e Entry) FileBaseName() string {
 	if base, _, found := strings.CutLast(name, "."); found {
 		return base
 	}
+
 	return name
 }
 
@@ -110,6 +117,7 @@ func (e Entry) Line() string {
 	return string(e.appendLine(make([]byte, 0, len(e.Hash)+len(e.Type)+len(e.DocumentID)+entryNumbersMax)))
 }
 
+// entrySeparators is the number of colons in an index record.
 const entrySeparators = 4
 
 // entryNumbersMax is room for the four separators and both integers.
@@ -125,6 +133,7 @@ func (e Entry) appendLine(dst []byte) []byte {
 	dst = append(dst, ':')
 	dst = strconv.AppendInt(dst, int64(e.Subfiles), 10)
 	dst = append(dst, ':')
+
 	return strconv.AppendInt(dst, e.Size, 10)
 }
 
@@ -147,6 +156,7 @@ func (ix Index) Entry(ext string) (Entry, bool) {
 			return e, true
 		}
 	}
+
 	return Entry{}, false
 }
 
@@ -156,16 +166,19 @@ func (ix Index) Entry(ext string) (Entry, bool) {
 func Parse(text string) (Index, error) {
 	lines := newIndexLines(text)
 	header, _ := lines.next()
+
 	ix := Index{Schema: Schema(strings.TrimSpace(header))}
 	switch ix.Schema {
 	case SchemaV3:
 	case SchemaV4:
 		raw, _ := lines.next()
 		line := strings.TrimSpace(raw)
+
 		count, ok := countedRecords(line)
 		if !ok {
 			return Index{}, MalformedIndex(line, countLineReason)
 		}
+
 		ix.Declared = new(count)
 	case "":
 		return Index{}, MalformedIndex("", "empty index")
@@ -178,6 +191,7 @@ func Parse(text string) (Index, error) {
 		if line == "" {
 			continue
 		}
+
 		entry, err := ParseEntry(line)
 		if err != nil {
 			return Index{}, err
@@ -188,11 +202,14 @@ func Parse(text string) (Index, error) {
 			capacity := min(strings.Count(text, ":")/entrySeparators, len(text)/entryNumbersMax+1)
 			ix.Entries = make([]Entry, 0, capacity)
 		}
+
 		ix.Entries = append(ix.Entries, entry)
 	}
+
 	return ix, nil
 }
 
+// countLineReason is the reason given for a malformed count line.
 const countLineReason = "expected a v4 count line of the form 0:<owner>:<count>:<size>"
 
 // countedRecords reads a v4 count line. The owner is not checked: it is "."
@@ -206,14 +223,17 @@ func countedRecords(line string) (int, bool) {
 	if splitFields(line, fields[:]) != len(fields) || fields[0] != FileType {
 		return 0, false
 	}
+
 	count, err := strconv.ParseInt(fields[2], 10, 64)
 	if err != nil || count < 0 || count > int64(math.MaxInt) {
 		return 0, false
 	}
+
 	size, err := strconv.ParseInt(fields[3], 10, 64)
 	if err != nil || size < 0 {
 		return 0, false
 	}
+
 	return int(count), true
 }
 
@@ -230,10 +250,12 @@ func ParseEntry(line string) (Entry, error) {
 	if err != nil || subfiles > math.MaxInt || subfiles < math.MinInt {
 		return Entry{}, MalformedIndex(line, "subfiles field is not a number")
 	}
+
 	size, err := strconv.ParseInt(fields[4], 10, 64)
 	if err != nil {
 		return Entry{}, MalformedIndex(line, "size field is not a number")
 	}
+
 	return Entry{
 		Hash:       fields[0],
 		Type:       fields[1],
@@ -248,15 +270,18 @@ func ParseEntry(line string) (Entry, error) {
 // len(fields) are stored.
 func splitFields(line string, fields []string) int {
 	n := 0
+
 	for {
 		head, rest, found := strings.Cut(line, ":")
 		if n < len(fields) {
 			fields[n] = head
 		}
+
 		n++
 		if !found {
 			return n
 		}
+
 		line = rest
 	}
 }
@@ -273,14 +298,17 @@ func SerializeDocument(entries []Entry, id string) string {
 	return serialize(entries, id)
 }
 
+// serialize returns the v4 index text of entries for owner.
 func serialize(entries []Entry, owner string) string {
 	ordered := orderedEntries(entries)
 	// The header and count lines take no more room than two records' numbers.
 	const headerLines = 2
+
 	size := len(SchemaV4) + len(owner) + headerLines*entryNumbersMax
 	for _, entry := range ordered {
 		size += len(entry.Hash) + len(entry.Type) + len(entry.DocumentID) + entryNumbersMax
 	}
+
 	b := make([]byte, 0, size)
 	b = append(b, SchemaV4...)
 	b = append(b, "\n0:"...)
@@ -289,19 +317,23 @@ func serialize(entries []Entry, owner string) string {
 	b = strconv.AppendInt(b, int64(len(ordered)), 10)
 	b = append(b, ':')
 	b = strconv.AppendInt(b, totalBytes(ordered), 10)
+
 	b = append(b, '\n')
 	for _, entry := range ordered {
 		b = entry.appendLine(b)
 		b = append(b, '\n')
 	}
+
 	return string(b)
 }
 
+// orderedEntries returns a copy of entries sorted by document id.
 func orderedEntries(entries []Entry) []Entry {
 	ordered := slices.Clone(entries)
 	slices.SortStableFunc(ordered, func(a, b Entry) int {
 		return cmp.Compare(a.DocumentID, b.DocumentID)
 	})
+
 	return ordered
 }
 
@@ -312,15 +344,19 @@ func orderedEntries(entries []Entry) []Entry {
 // parse, and the index would not read back.
 func totalBytes(entries []Entry) int64 {
 	var total int64
+
 	for _, entry := range entries {
 		n := entry.Size
+
 		sum := total + n
 		if (n > 0 && sum < total) || (n < 0 && sum > total) {
 			total = math.MaxInt64
 			continue
 		}
+
 		total = sum
 	}
+
 	return max(total, 0)
 }
 
@@ -333,17 +369,21 @@ func DecodeIndex(data []byte, expected string) (Index, Addressing, error) {
 	if !utf8.Valid(data) {
 		return Index{}, ByFileHash, MalformedIndex("", "index is not UTF-8")
 	}
+
 	index, err := Parse(string(data))
 	if err != nil {
 		return Index{}, ByFileHash, err
 	}
+
 	fileHash := BlobHash(data)
 	if strings.EqualFold(fileHash, expected) {
 		return index, ByFileHash, nil
 	}
+
 	if node, err := NodeHash(index.Entries); err == nil && strings.EqualFold(node, expected) {
 		return index, ByNodeHash, nil
 	}
+
 	return Index{}, ByFileHash, HashMismatch(expected, fileHash)
 }
 
@@ -353,18 +393,22 @@ type indexLines struct {
 	more bool // a trailing break leaves one empty line
 }
 
+// newIndexLines returns an iterator over the lines of text.
 func newIndexLines(text string) indexLines {
 	// Each invalid byte historically decodes to a separate replacement rune.
 	if !utf8.ValidString(text) {
 		text = string([]rune(text))
 	}
+
 	return indexLines{rest: text, more: text != ""}
 }
 
+// next returns the next line without its terminator. The boolean is false when no lines are left.
 func (lines *indexLines) next() (string, bool) {
 	if !lines.more {
 		return "", false
 	}
+
 	text := lines.rest
 	for i, r := range text {
 		if isNewline(r) {
@@ -372,15 +416,20 @@ func (lines *indexLines) next() (string, bool) {
 			if r == '\r' && end < len(text) && text[end] == '\n' {
 				end++
 			}
+
 			lines.rest = text[end:]
+
 			return text[:i], true
 		}
 	}
+
 	lines.rest = ""
 	lines.more = false
+
 	return text, true
 }
 
+// isNewline reports whether r ends a line.
 func isNewline(r rune) bool {
 	switch r {
 	case '\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029':

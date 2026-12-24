@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestParseRoot pins that ParseRoot reads hash, generation and the advisory fields, ignores unknown keys, keeps a null missingHashes unset,
+// and rejects a missing, null or mistyped hash or generation, duplicate or differently cased keys, invalid UTF-8 and non-JSON bodies as malformed.
 func TestParseRoot(t *testing.T) {
 	root, adv, err := ParseRoot([]byte(`{
 		"hash": "abc",
@@ -20,15 +22,19 @@ func TestParseRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if root.Hash != "abc" || root.Generation != 7 {
 		t.Fatalf("%#v", root)
 	}
+
 	if adv.SchemaVersion == nil || *adv.SchemaVersion != 4 {
 		t.Fatalf("schema %#v", adv.SchemaVersion)
 	}
+
 	if adv.MissingHashes == nil || *adv.MissingHashes != 0 {
 		t.Fatalf("empty list %#v", adv.MissingHashes)
 	}
+
 	if adv.DisableHTTP2 == nil || *adv.DisableHTTP2 {
 		t.Fatalf("http2 %#v", adv.DisableHTTP2)
 	}
@@ -37,6 +43,7 @@ func TestParseRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if adv.MissingHashes != nil {
 		t.Fatal("null missingHashes stays nil")
 	}
@@ -62,6 +69,7 @@ func TestParseRoot(t *testing.T) {
 	}
 }
 
+// FuzzParseRoot pins that ParseRoot never panics on arbitrary bytes and that the advisory it returns can be inspected with IsOrdinary and Remarks.
 func FuzzParseRoot(f *testing.F) {
 	f.Add([]byte(`{"hash":"abc","generation":7,"schemaVersion":4,"missingHashes":[],"disableHTTP2":false}`))
 	f.Add([]byte(`{"hash":"a","generation":1,"missingHashes":null}`))
@@ -71,6 +79,7 @@ func FuzzParseRoot(f *testing.F) {
 		if err != nil {
 			return
 		}
+
 		_ = adv.IsOrdinary()
 		_ = adv.Remarks(nil)
 		_ = adv.Remarks(&adv)

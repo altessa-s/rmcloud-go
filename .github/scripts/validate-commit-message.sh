@@ -2,6 +2,7 @@
 # Copyright 2026 ALTESSA SOLUTIONS INC.
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
+
 # Validate one complete commit message from stdin. Shared by the hook and CI.
 set -euo pipefail
 

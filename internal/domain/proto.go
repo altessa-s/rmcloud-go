@@ -99,7 +99,9 @@ func IsServerError(status int) bool {
 }
 
 const (
-	statusClass  = 100
+	// statusClass is the width of an HTTP status class.
+	statusClass = 100
+	// serverErrors is the first status of the 5xx class.
 	serverErrors = 500
 )
 
@@ -116,13 +118,16 @@ func UserAgent(macosVersion string) string {
 // A trailing patch of zero is dropped: "14.5.0" becomes "14.5".
 func SystemVersion(raw string) string {
 	const withPatch = 3
+
 	parts := strings.Split(raw, ".")
 	if len(parts) >= withPatch && parts[2] == "0" {
 		return parts[0] + "." + parts[1]
 	}
+
 	if len(parts) >= withPatch {
 		return parts[0] + "." + parts[1] + "." + parts[2]
 	}
+
 	return raw
 }
 
@@ -132,5 +137,6 @@ func ContentType(name string) string {
 	if strings.HasSuffix(name, IndexNameSuffix) {
 		return ContentTypeIndex
 	}
+
 	return ContentTypeBlob
 }

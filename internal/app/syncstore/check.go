@@ -21,7 +21,9 @@ func (c *Client) MissingFiles(ctx context.Context, hashes []string) ([]string, e
 	if err != nil {
 		return nil, err
 	}
+
 	u := c.hosts.Endpoints(ctx).CheckFiles()
+
 	return c.withReauth(ctx, func(ctx context.Context, token redacted.RedactedString) ([]string, error) {
 		return c.attempt(ctx, u, func(ctx context.Context) ([]string, error) {
 			return c.checkFilesOnce(ctx, token, u, body, hashes)
@@ -29,17 +31,21 @@ func (c *Client) MissingFiles(ctx context.Context, hashes []string) ([]string, e
 	})
 }
 
+// checkFilesOnce asks the server once which of hashes it already holds.
 func (c *Client) checkFilesOnce(ctx context.Context, token redacted.RedactedString, u url.URL, body []byte, hashes []string) ([]string, error) {
 	req := c.authorizedRequest(token, "", u)
 	req.Method = domain.MethodPost
 	req.Header["Content-Type"] = []string{domain.ContentTypeJSON}
 	req.Body = body
+
 	resp, err := c.transport.RoundTrip(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+
 	if err := statusError(resp.Status, u, resp.Header.Get("Retry-After"), resp.Body); err != nil {
 		return nil, err
 	}
+
 	return domain.ParseMissingFiles(resp.Body, hashes)
 }

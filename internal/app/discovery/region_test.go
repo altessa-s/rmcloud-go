@@ -18,8 +18,11 @@ import (
 	"github.com/altessa-s/rmcloud-go/internal/port"
 )
 
+// TestRegionOf pins how regionOf reads the tectonic claim: a valid region code is lowercased,
+// and a missing claim, a non-string, digits, a hostname or a bad length gives no region.
 func TestRegionOf(t *testing.T) {
 	t.Parallel()
+
 	cases := []struct {
 		name  string
 		token string
@@ -37,6 +40,7 @@ func TestRegionOf(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+
 			if got := regionOf(tc.token); got != tc.want {
 				t.Fatalf("%q, want %q", got, tc.want)
 			}
@@ -44,9 +48,13 @@ func TestRegionOf(t *testing.T) {
 	}
 }
 
+// TestRefusedRegionKeepsTheConfiguredHost pins that a tectonic claim naming a hostname is refused,
+// so the resolver keeps the configured endpoints and never calls discovery.
 func TestRefusedRegionKeepsTheConfiguredHost(t *testing.T) {
 	t.Parallel()
+
 	cfg := domain.Production()
+
 	r := NewResolver(cfg, clock.Real(),
 		WithTokens(&staticTokens{token: testJWT(`{"tectonic":"evil.example"}`)}),
 		WithDiscovery(boomTrip{}),
@@ -56,10 +64,15 @@ func TestRefusedRegionKeepsTheConfiguredHost(t *testing.T) {
 	}
 }
 
+// TestInjectedLoggerHearsAFailedDiscovery pins that WithLogger replaces the default logger, ignores nil,
+// logs "discovery did not answer" on a failed fetch and still returns the configured notifications host.
 func TestInjectedLoggerHearsAFailedDiscovery(t *testing.T) {
 	t.Parallel()
+
 	var buf bytes.Buffer
+
 	cfg := domain.Production()
+
 	r := NewResolver(cfg, clock.Real(),
 		WithDiscovery(portTripFunc(func(context.Context, port.Request) (port.Response, error) {
 			return port.Response{}, errors.New("dial refused")
@@ -70,6 +83,7 @@ func TestInjectedLoggerHearsAFailedDiscovery(t *testing.T) {
 	if got := r.Notifications(t.Context()); got != cfg.Notifications() {
 		t.Fatalf("notifications %s", got.String())
 	}
+
 	if !strings.Contains(buf.String(), "discovery did not answer") {
 		t.Fatalf("log = %s", buf.String())
 	}

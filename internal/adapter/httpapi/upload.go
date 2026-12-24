@@ -28,16 +28,20 @@ import (
 func (t *Transport) Upload(ctx context.Context, req port.Request) (port.Response, error) {
 	reqCtx, stall := context.WithCancelCause(ctx)
 	defer stall(nil)
+
 	httpReq, err := newRequest(reqCtx, req)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	if req.File != "" {
 		opened, openErr := os.Open(req.File) // #nosec G304 -- the caller names the file
 		if openErr != nil {
 			return port.Response{}, openErr
 		}
+
 		f := &uploadFile{File: opened}
+
 		var extras []*uploadFile
 		// net/http closes the body it sent; these close the rest. A file
 		// is closed once, by whichever comes first.
@@ -47,10 +51,12 @@ func (t *Transport) Upload(ctx context.Context, req port.Request) (port.Response
 				_ = extra.Close()
 			}
 		}()
+
 		info, statErr := f.Stat()
 		if statErr != nil {
 			return port.Response{}, statErr
 		}
+
 		size := info.Size()
 		path, progress := req.File, req.Progress
 		httpReq.Body = withProgress(f, size, progress)
@@ -60,17 +66,21 @@ func (t *Transport) Upload(ctx context.Context, req port.Request) (port.Response
 			if reopenErr != nil {
 				return nil, reopenErr
 			}
+
 			again := &uploadFile{File: reopened}
 			extras = append(extras, again)
+
 			return withProgress(again, size, progress), nil
 		}
 	} else {
 		setMemoryBody(httpReq, req.Body)
 	}
+
 	resp, snap, method, err := t.do(ctx, t.upload, httpReq, nil, true) //nolint:bodyclose // readMemory closes it
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	return t.readMemory(ctx, resp, snap, method, stall)
 }
 
@@ -82,6 +92,7 @@ type uploadFile struct {
 	err  error
 }
 
+// Close closes the file once and returns the same result on every call.
 func (f *uploadFile) Close() error {
 	f.once.Do(func() { f.err = f.File.Close() })
 	return f.err
@@ -95,18 +106,22 @@ type progressBody struct {
 	progress domain.Progress
 }
 
+// withProgress wraps body so that progress receives the bytes read out of total.
 func withProgress(body io.ReadCloser, total int64, progress domain.Progress) io.ReadCloser {
 	if progress == nil {
 		return body
 	}
+
 	return &progressBody{ReadCloser: body, total: total, progress: progress}
 }
 
+// Read reads from the body and reports the running total to the progress callback.
 func (p *progressBody) Read(b []byte) (int, error) {
 	n, err := p.ReadCloser.Read(b)
 	if n > 0 {
 		p.done += int64(n)
 		p.progress(p.done, p.total)
 	}
+
 	return n, err
 }

@@ -2,6 +2,7 @@
 # Copyright 2026 ALTESSA SOLUTIONS INC.
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
+
 # Exercise the shared validator and the installed-hook entry point without commits.
 set -euo pipefail
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

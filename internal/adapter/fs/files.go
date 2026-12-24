@@ -29,6 +29,7 @@ func (Files) Digest(ctx context.Context, path string) (domain.Digest, error) {
 		return domain.Digest{}, err
 	}
 	defer func() { _ = f.Close() }()
+
 	return domain.DigestReader(ctx, f)
 }
 
@@ -37,6 +38,7 @@ func (Files) Remove(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+
 	return nil
 }
 
@@ -48,5 +50,6 @@ func (Files) Head(path string, n int) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+
 	return io.ReadAll(io.LimitReader(f, int64(n)))
 }

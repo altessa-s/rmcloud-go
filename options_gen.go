@@ -15,6 +15,9 @@ import (
 type Option func(o *options)
 
 // WithDeviceDesc sets the deviceDesc option.
+//
+// deviceDesc is the device description sent at registration. An empty
+// value keeps [DeviceDescMac].
 func WithDeviceDesc(v string) Option {
 	return func(o *options) {
 		transformedValue := strings.TrimSpace(v)
@@ -26,6 +29,12 @@ func WithDeviceDesc(v string) Option {
 }
 
 // WithEndpoints sets the endpoints option.
+//
+// endpoints are the auth host and, unless resolver replaces it, the sync
+// host. Token calls always use them. With the [Production] pair and no
+// resolver, sync and notifications follow discovery and the client
+// refuses private and loopback dials; any other pair is used as given,
+// and a server on the host's own network stays reachable.
 func WithEndpoints(v Endpoints) Option {
 	return func(o *options) {
 		o.endpoints = v
@@ -33,6 +42,10 @@ func WithEndpoints(v Endpoints) Option {
 }
 
 // WithLogger sets the logger option.
+//
+// logger receives the client's records, the wire log included. The
+// default is slog.Default as it stands when New runs: a warning, and the
+// wire log RMCLOUD_WIRE_LOG asks for, must not vanish unconfigured.
 func WithLogger(v *slog.Logger) Option {
 	return func(o *options) {
 		if v == nil {
@@ -43,6 +56,9 @@ func WithLogger(v *slog.Logger) Option {
 }
 
 // WithResolver sets the resolver option.
+//
+// resolver replaces discovery for sync and notifications. The auth host
+// still comes from endpoints. Absent means discovery; nil is ignored.
 func WithResolver(v Hosts) Option {
 	return func(o *options) {
 		switch rv := reflect.ValueOf(v); rv.Kind() {
@@ -58,6 +74,10 @@ func WithResolver(v Hosts) Option {
 }
 
 // WithRootCAs sets the rootCAs option.
+//
+// rootCAs is trusted instead of the system pool, for a server signed by
+// the host's own authority. It covers every call and the notification
+// socket. A roundTripper brings its own TLS instead.
 func WithRootCAs(v *x509.CertPool) Option {
 	return func(o *options) {
 		if v == nil {
@@ -68,6 +88,11 @@ func WithRootCAs(v *x509.CertPool) Option {
 }
 
 // WithRoundTripper sets the roundTripper option.
+//
+// roundTripper carries every request, the notification upgrade
+// included: a proxy, a custom TLS configuration, or a test server's
+// transport. Redirect handling, size ceilings, and the wire log stay
+// this client's, and the SSRF guard is off: it cannot see rt's dials.
 func WithRoundTripper(v http.RoundTripper) Option {
 	return func(o *options) {
 		switch rv := reflect.ValueOf(v); rv.Kind() {

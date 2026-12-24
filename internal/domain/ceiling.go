@@ -16,6 +16,7 @@ func LimitFor(declared int64) int64 {
 	if declared > 0 {
 		return declared
 	}
+
 	return BlobSizeLimit
 }
 
@@ -27,5 +28,6 @@ func (c Ceiling) Refusal(written, expected int64) *OversizedResponseError {
 	if over > c.Limit {
 		return OversizedResponse(over, c.Limit)
 	}
+
 	return nil
 }

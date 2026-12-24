@@ -14,6 +14,8 @@ import (
 type Option func(o *options)
 
 // WithHosts sets the hosts option.
+//
+// hosts is where each call goes. The default is production, pinned.
 func WithHosts(v Hosts) Option {
 	return func(o *options) {
 		switch rv := reflect.ValueOf(v); rv.Kind() {
@@ -29,6 +31,9 @@ func WithHosts(v Hosts) Option {
 }
 
 // WithLogger sets the log option.
+//
+// log receives the client's records. The default is slog.Default as it
+// stands when the client is built.
 func WithLogger(v *slog.Logger) Option {
 	return func(o *options) {
 		if v == nil {
@@ -39,6 +44,9 @@ func WithLogger(v *slog.Logger) Option {
 }
 
 // WithPolicy sets the policy option.
+//
+// policy is the retry policy, a zero policy included: that one makes
+// the first failure final.
 func WithPolicy(v retry.Policy) Option {
 	return func(o *options) {
 		o.policy = v

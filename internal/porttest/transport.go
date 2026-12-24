@@ -48,6 +48,7 @@ type Transport struct {
 func (t *Transport) Enqueue(replies ...Reply) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	for _, reply := range replies {
 		t.global = append(t.global, cloneReply(reply))
 	}
@@ -58,9 +59,11 @@ func (t *Transport) Enqueue(replies ...Reply) {
 func (t *Transport) EnqueuePath(path string, replies ...Reply) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if t.paths == nil {
 		t.paths = map[string][]Reply{}
 	}
+
 	for _, reply := range replies {
 		t.paths[path] = append(t.paths[path], cloneReply(reply))
 	}
@@ -71,10 +74,12 @@ func (t *Transport) EnqueuePath(path string, replies ...Reply) {
 func (t *Transport) Calls() []port.Request {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	out := make([]port.Request, len(t.calls))
 	for i, call := range t.calls {
 		out[i] = snapshot(call)
 	}
+
 	return out
 }
 
@@ -84,20 +89,25 @@ func (t *Transport) RoundTrip(ctx context.Context, req port.Request) (port.Respo
 	if err := ctx.Err(); err != nil {
 		return port.Response{}, err
 	}
+
 	t.mu.Lock()
 	t.calls = append(t.calls, snapshot(req))
 	reply, ok := t.take(req.URL.Path)
 	t.mu.Unlock()
+
 	if !ok {
 		return port.Response{Status: emptyQueueStatus}, nil
 	}
+
 	if reply.Err != nil {
 		return port.Response{}, reply.Err
 	}
+
 	status := reply.Status
 	if status == 0 {
 		status = 200
 	}
+
 	return port.Response{
 		Status: status,
 		Header: cloneHeader(reply.Header),
@@ -114,22 +124,28 @@ func (t *Transport) Download(ctx context.Context, req port.Request) (port.Respon
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	limit := req.Limit
 	if limit <= 0 {
 		limit = domain.LimitFor(req.Expected)
 	}
+
 	n := int64(len(resp.Body))
 	if refusal := (domain.Ceiling{Limit: limit}).Refusal(n, req.Expected); refusal != nil {
 		return port.Response{}, refusal
 	}
+
 	path, err := writeBody(req.Dest, resp.Body)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	if req.Progress != nil {
 		req.Progress(n, n)
 	}
+
 	resp.File = path
+
 	return resp, nil
 }
 
@@ -140,89 +156,115 @@ func (t *Transport) Upload(ctx context.Context, req port.Request) (port.Response
 	if err := ctx.Err(); err != nil {
 		return port.Response{}, err
 	}
+
 	body, err := os.ReadFile(req.File)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	req.Body = body
+
 	resp, err := t.RoundTrip(ctx, req)
 	if err != nil {
 		return port.Response{}, err
 	}
+
 	if req.Progress != nil {
 		n := int64(len(body))
 		req.Progress(n, n)
 	}
+
 	return resp, nil
 }
 
+// take removes and returns the next reply queued for path.
 func (t *Transport) take(path string) (Reply, bool) {
 	if queue := t.paths[path]; len(queue) > 0 {
 		reply := queue[0]
 		t.paths[path] = queue[1:]
+
 		return reply, true
 	}
+
 	if len(t.global) == 0 {
 		return Reply{}, false
 	}
+
 	reply := t.global[0]
 	t.global = t.global[1:]
+
 	return reply, true
 }
 
+// writeBody writes body to dest, or to a temporary file when dest is empty, and returns the path.
 func writeBody(dest string, body []byte) (string, error) {
 	if dest == "" {
 		return writeTemp("", body)
 	}
+
 	info, err := os.Stat(dest)
 	if err == nil && info.IsDir() {
 		return writeTemp(dest, body)
 	}
+
 	if err := os.WriteFile(dest, body, privateFile); err != nil {
 		_ = os.Remove(dest)
 		return "", err
 	}
+
 	return dest, nil
 }
 
+// writeTemp writes body to a new temporary file in dir and returns its path.
 func writeTemp(dir string, body []byte) (string, error) {
 	file, err := os.CreateTemp(dir, "rmcloud-*")
 	if err != nil {
 		return "", err
 	}
+
 	name := file.Name()
 	if _, err := file.Write(body); err != nil {
 		_ = file.Close()
 		_ = os.Remove(name)
+
 		return "", err
 	}
+
 	if err := file.Close(); err != nil {
 		_ = os.Remove(name)
 		return "", err
 	}
+
 	return name, nil
 }
 
+// cloneReply returns a copy of reply that shares no memory with it.
 func cloneReply(reply Reply) Reply {
 	reply.Header = cloneHeader(reply.Header)
 	reply.Body = bytes.Clone(reply.Body)
+
 	return reply
 }
 
+// snapshot returns a copy of req that shares no memory with it.
 func snapshot(req port.Request) port.Request {
 	req.Header = cloneHeader(req.Header)
 	req.Body = bytes.Clone(req.Body)
+
 	return req
 }
 
+// cloneHeader returns a copy of header with its own value slices.
 func cloneHeader(header port.Header) port.Header {
 	if header == nil {
 		return nil
 	}
+
 	out := make(port.Header, len(header))
 	for name, values := range header {
 		out[name] = append([]string(nil), values...)
 	}
+
 	return out
 }
 

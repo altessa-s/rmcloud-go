@@ -32,6 +32,7 @@ func BenchmarkClassify(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			ctx := b.Context()
 			b.ReportAllocs()
+
 			for b.Loop() {
 				sinkErr = Classify(ctx, tc.err)
 			}

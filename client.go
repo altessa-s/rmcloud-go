@@ -91,6 +91,7 @@ func New(store SecretStore, opts ...Option) (*Client, error) {
 	if !cfg.userAgentSet {
 		ua = wiring.DefaultUserAgent()
 	}
+
 	c := &Client{}
 	parts := wiring.Build(wiring.Config{
 		Secrets:      store,
@@ -104,6 +105,7 @@ func New(store SecretStore, opts ...Option) (*Client, error) {
 		OnSignal:     c.deliver,
 	})
 	c.sync, c.tokens, c.notes, c.transport = parts.Store, parts.Account, parts.Stream, parts.Transport
+
 	return c, nil
 }
 
@@ -113,6 +115,7 @@ func New(store SecretStore, opts ...Option) (*Client, error) {
 func (c *Client) Close() error {
 	c.notes.Stop()
 	c.transport.CloseIdleConnections()
+
 	return nil
 }
 
@@ -147,6 +150,7 @@ func (c *Client) BlobFile(ctx context.Context, hash, name string, expecting Expe
 	if size <= 0 {
 		size = -1
 	}
+
 	return c.sync.BlobFile(ctx, hash, name, size, progress)
 }
 
@@ -181,5 +185,6 @@ func (c *Client) PutRoot(ctx context.Context, hash string, generation int64, opt
 	for _, opt := range opts {
 		broadcast = opt.broadcast
 	}
+
 	return c.sync.PutRoot(ctx, hash, generation, broadcast)
 }

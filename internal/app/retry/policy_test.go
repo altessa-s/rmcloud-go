@@ -13,8 +13,10 @@ import (
 	"github.com/altessa-s/rmcloud-go/internal/domain"
 )
 
+// TestShouldRetry pins which domain errors are retried: transport, rate limit and HTTP 5xx are, while 4xx, auth, parse and plan errors are not.
 func TestShouldRetry(t *testing.T) {
 	t.Parallel()
+
 	five := 5 * time.Second
 	cases := []struct {
 		name  string
@@ -48,9 +50,11 @@ func TestShouldRetry(t *testing.T) {
 		{"nothing to ask", domain.NothingToAsk("check-files"), false},
 		{"oversized", domain.OversizedResponse(10, 4), false},
 	}
+
 	if ShouldRetry(nil) {
 		t.Fatal("a nil error is not retried")
 	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if ShouldRetry(tc.err) != tc.retry {
@@ -60,8 +64,10 @@ func TestShouldRetry(t *testing.T) {
 	}
 }
 
+// TestBackoffGrows pins that with a base of 100 ms, a multiplier of 3 and no jitter the waits for repeats 0, 1 and 2 are 100, 300 and 900 ms.
 func TestBackoffGrows(t *testing.T) {
 	t.Parallel()
+
 	policy := Default()
 	policy.BaseDelay = 100 * time.Millisecond
 	policy.Multiplier = 3
@@ -76,17 +82,21 @@ func TestBackoffGrows(t *testing.T) {
 	}
 }
 
+// TestBackoffJitterOnlyAdds pins that jitter only lengthens a delay, by less than 20 percent, and never spreads a server Retry-After value.
 func TestBackoffJitterOnlyAdds(t *testing.T) {
 	t.Parallel()
+
 	policy := Default()
 	policy.BaseDelay = time.Second
 	policy.Jitter = 0.2
+
 	backoff := policy.backoff()
 	for range 100 {
 		if got := backoff(0, errors.New("x")); got < time.Second || got >= 1200*time.Millisecond {
 			t.Fatalf("jittered %v", got)
 		}
 	}
+
 	limited := &domain.RateLimitedError{RetryAfter: 5 * time.Second, HasRetryAfter: true}
 	for range 100 {
 		if got := backoff(0, limited); got != 5*time.Second {
@@ -95,11 +105,15 @@ func TestBackoffJitterOnlyAdds(t *testing.T) {
 	}
 }
 
+// TestBackoffHonoursRetryAfterWithinTheCeiling pins that a Retry-After is used as sent and capped at 20 s,
+// and that a zero or negative one falls back to the base delay.
 func TestBackoffHonoursRetryAfterWithinTheCeiling(t *testing.T) {
 	t.Parallel()
+
 	policy := Default()
 	policy.Jitter = 0
 	backoff := policy.backoff()
+
 	after := func(d time.Duration) error {
 		return fmt.Errorf("wrapped: %w", &domain.RateLimitedError{RetryAfter: d, HasRetryAfter: true})
 	}
@@ -117,13 +131,16 @@ func TestBackoffHonoursRetryAfterWithinTheCeiling(t *testing.T) {
 	}
 }
 
+// TestNoRetryForAnOpenBreakerOrAPolicyRefusal pins that circuit-open and blocked transport errors are not retried, while a lost connection is.
 func TestNoRetryForAnOpenBreakerOrAPolicyRefusal(t *testing.T) {
 	t.Parallel()
+
 	for _, reason := range []domain.TransportReason{domain.ReasonCircuitOpen, domain.ReasonBlocked} {
 		if ShouldRetry(domain.Transport(reason)) {
 			t.Errorf("%s is retried", reason)
 		}
 	}
+
 	if !ShouldRetry(domain.Transport(domain.ReasonNetworkConnectionLost)) {
 		t.Error("a lost connection is not retried")
 	}
